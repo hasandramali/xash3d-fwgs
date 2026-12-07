@@ -735,6 +735,78 @@ static qboolean Cmd_GetCustomList( const char *s, char *completedname, int lengt
 	return true;
 }
 
+#if !XASH_DEDICATED
+static qboolean Cmd_GetPlayerModelList( const char *s, char *completedname, int length, qboolean print_suggestions )
+{
+	const int maxsuggestions = 64;
+	const size_t prefixlength = sizeof( "models/player/" ) - 1;
+	string pattern, modelpath, common;
+	int matches = 0;
+	size_t inputlength = Q_strlen( s );
+
+	if( inputlength >= MAX_QPATH )
+		return false;
+
+	for( const char *character = s; *character; character++ )
+	{
+		if( *character == '/' || *character == '\\' || *character == ':' ||
+			*character == '*' || *character == '?' || *character == '[' || *character == ']' )
+			return false;
+	}
+
+	Q_snprintf( pattern, sizeof( pattern ), "models/player/%s*", s );
+	search_t *models = FS_Search( pattern, true, false );
+	if( !models )
+		return false;
+
+	for( int modelindex = 0; modelindex < models->numfilenames; modelindex++ )
+	{
+		const char *entry = models->filenames[modelindex];
+		if( Q_strnicmp( entry, "models/player/", prefixlength ))
+			continue;
+
+		const char *modelname = entry + prefixlength;
+		if( !*modelname || *modelname == '.' || Q_strlen( modelname ) >= MAX_QPATH ||
+			Q_strchr( modelname, '/' ) || Q_strchr( modelname, '\\' ) ||
+			Q_strnicmp( modelname, s, inputlength ))
+			continue;
+
+		Q_snprintf( modelpath, sizeof( modelpath ), "models/player/%s/%s.mdl", modelname, modelname );
+		if( !FS_FileExists( modelpath, false ))
+			continue;
+
+		if( !matches )
+			Q_strncpy( common, modelname, sizeof( common ));
+		else
+		{
+			size_t commonlength = 0;
+			while( common[commonlength] && modelname[commonlength] &&
+				Q_tolower( common[commonlength] ) == Q_tolower( modelname[commonlength] ))
+				commonlength++;
+			common[commonlength] = '\0';
+		}
+
+		if( print_suggestions && matches < maxsuggestions )
+			Con_Printf( "    %s\n", modelname );
+		matches++;
+	}
+
+	Mem_Free( models );
+	if( !matches )
+		return false;
+
+	if( completedname && length > 0 )
+		Q_strncpy( completedname, common, length );
+	if( print_suggestions )
+	{
+		Con_Printf( "\n^3 %i player models found.\n", matches );
+		if( matches > maxsuggestions )
+			Con_Printf( "^3 Showing the first %i; type a longer model prefix to narrow the list.\n", maxsuggestions );
+	}
+	return true;
+}
+#endif
+
 /*
 =====================================
 Cmd_GetGameList
@@ -1031,6 +1103,7 @@ static const autocomplete_list_t cmd_list[] =
 { "map", 1, Cmd_GetMapList },
 #if !XASH_DEDICATED
 { "map_background", 1, Cmd_GetMapList },
+{ "model", 1, Cmd_GetPlayerModelList },
 { "movie", 1, Cmd_GetMovieList },
 { "mp3", 1, Cmd_GetCDList },
 { "music", 1, Cmd_GetMusicList, },
@@ -1209,21 +1282,19 @@ void Con_CompleteCommand( field_t *field, qboolean print_suggestions )
 	// autocomplete second arg
 	if(( Cmd_Argc() >= 2 ) || ( Cmd_Argc() == 1 && nextcmd ))
 	{
-		con.completionBuffer = Cmd_Argv( Cmd_Argc() - 1 );
+		int argument = nextcmd ? Cmd_Argc() : Cmd_Argc() - 1;
+		con.completionBuffer = nextcmd ? "" : Cmd_Argv( argument );
 
 		// skip backslash
 		while( *con.completionBuffer && (*con.completionBuffer == '\\' || *con.completionBuffer == '/') )
 			con.completionBuffer++;
 
-		if( COM_StringEmpty( con.completionBuffer ) )
-			return;
-
 		string filename;
-		if( Cmd_AutocompleteName( con.completionBuffer, Cmd_Argc() - 1, filename, sizeof( filename ), print_suggestions ))
+		if( Cmd_AutocompleteName( con.completionBuffer, argument, filename, sizeof( filename ), print_suggestions ))
 		{
 			con.completionField->buffer[0] = 0;
 
-			for( int i = 0; i < Cmd_Argc() - 1; i++ )
+			for( int i = 0; i < argument; i++ )
 			{
 				Q_strncat( con.completionField->buffer, Cmd_Argv( i ), sizeof( con.completionField->buffer ));
 				Q_strncat( con.completionField->buffer, " ", sizeof( con.completionField->buffer ));

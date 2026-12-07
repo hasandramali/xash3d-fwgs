@@ -77,6 +77,9 @@ typedef struct
 	sbrk_state_t state;
 	int challenge;
 	uint32_t ticket_request_id;
+	uint64_t ticket_server_steamid;
+	int ticket_appid;
+	qboolean ticket_secure;
 	netadr_t serveradr;
 	double connection_timeout;
 	double idle_cycle_timeout;
@@ -101,8 +104,12 @@ static qboolean SteamBroker_IsTicketCurrent( int challenge, uint32_t request_id 
 
 static void SteamBroker_CancelTicket( void )
 {
+	CL_ClearGoldSrcConnectPacket();
 	cls.broker_wait = false;
 	broker.ticket_request_id = 0;
+	broker.ticket_server_steamid = 0;
+	broker.ticket_appid = 0;
+	broker.ticket_secure = false;
 	broker.ticket_timeout = 0;
 	memset( &broker.serveradr, 0, sizeof( broker.serveradr ));
 }
@@ -319,6 +326,9 @@ static void SteamBroker_CloseSocket( void )
 
 static void SteamBroker_Disconnect( void )
 {
+	CL_ClearGoldSrcConnectPacket();
+	broker.ticket_request_id = 0;
+	broker.ticket_timeout = 0;
 	SteamBroker_ClearP2P();
 	SteamBroker_CloseSocket();
 	SteamBroker_SetState( SBRK_STATE_IDLE );
@@ -1377,18 +1387,31 @@ qboolean SteamBroker_InitiateGameConnection( netadr_t serveradr, int challenge )
 		return false;
 	}
 
+	int appid = SteamBroker_GetGoldSrcAppId();
+	if( broker.ticket_request_id && broker.ticket_timeout > Platform_DoubleTime() &&
+		broker.challenge == challenge && NET_CompareAdr( broker.serveradr, serveradr ) &&
+		broker.ticket_server_steamid == cls.server_steamid &&
+		broker.ticket_appid == appid && broker.ticket_secure == cls.vac2_secure )
+	{
+		Con_DPrintf( "%s: existing Steam ticket request is still pending\n", __func__ );
+		return true;
+	}
+
 	broker.challenge = challenge;
 	broker.serveradr = serveradr;
+	broker.ticket_server_steamid = cls.server_steamid;
+	broker.ticket_appid = appid;
+	broker.ticket_secure = cls.vac2_secure;
+	broker.ticket_timeout = 0;
 	broker.ticket_request_id = ++ticket_request_serial;
 	if( !broker.ticket_request_id )
 		broker.ticket_request_id = ++ticket_request_serial;
 
 	// sb_connect <ip:port> <server_steamid> <secure> <challenge> <appid>
 	char buf[512];
-	int appid = SteamBroker_GetGoldSrcAppId();
-	int len = Q_snprintf( buf, sizeof( buf ), "sb_connect %s %"PRIu64" %d %d %d %u", NET_AdrToString( serveradr ), cls.server_steamid, cls.vac2_secure ? 1 : 0, challenge, appid, broker.ticket_request_id );
+	int len = Q_snprintf( buf, sizeof( buf ), "sb_connect %s %" PRIu64 " %d %d %d %u", NET_AdrToString( serveradr ), cls.server_steamid, cls.vac2_secure ? 1 : 0, challenge, appid, broker.ticket_request_id );
 
-	Con_DPrintf( "%s: requesting ticket (server %s, steamid %"PRIu64", secure %d, challenge %d, appid %d)\n", __func__, NET_AdrToString( serveradr ), cls.server_steamid, cls.vac2_secure ? 1 : 0, challenge, appid );
+	Con_DPrintf( "%s: requesting ticket (server %s, steamid %" PRIu64 ", secure %d, challenge %d, appid %d)\n", __func__, NET_AdrToString( serveradr ), cls.server_steamid, cls.vac2_secure ? 1 : 0, challenge, appid );
 	Con_DPrintf( "%s: sb_connect request: %s\n", __func__, buf );
 	SteamBroker_DumpHex( "sb_connect", (const uint8_t *)buf, (size_t)len );
 

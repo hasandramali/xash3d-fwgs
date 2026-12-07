@@ -1443,12 +1443,50 @@ static void CL_WriteSteamTicket( sizebuf_t *send )
 	*(uint32_t*)(cls.steamid + 4) = LittleLong( ((uint32_t*)buf)[5] );
 }
 
+static struct
+{
+	netadr_t address;
+	int challenge;
+	uint64_t server_steamid;
+	int appid;
+	qboolean secure;
+	double deadline;
+	char userinfo[sizeof( cls.userinfo )];
+	char gamefolder[MAX_QPATH];
+	size_t size;
+	byte data[2048];
+} goldsrc_connect_packet;
+
+void CL_ClearGoldSrcConnectPacket( void )
+{
+	memset( &goldsrc_connect_packet, 0, sizeof( goldsrc_connect_packet ));
+}
+
+static qboolean CL_ResendGoldSrcConnectPacket( netadr_t adr, int challenge )
+{
+	if( cls.state != ca_connecting || cls.net_protocol != PROTO_GOLDSRC ||
+		!goldsrc_connect_packet.size || Platform_DoubleTime() >= goldsrc_connect_packet.deadline ||
+		!NET_CompareAdr( adr, goldsrc_connect_packet.address ) ||
+		challenge != goldsrc_connect_packet.challenge ||
+		cls.server_steamid != goldsrc_connect_packet.server_steamid ||
+		cls.vac2_secure != goldsrc_connect_packet.secure ||
+		Cvar_VariableInteger( "cl_steam_appid" ) != goldsrc_connect_packet.appid ||
+		Q_strcmp( cls.userinfo, goldsrc_connect_packet.userinfo ) ||
+		Q_strcmp( GI->gamefolder, goldsrc_connect_packet.gamefolder ))
+		return false;
+
+	NET_SendPacket( NS_CLIENT, goldsrc_connect_packet.size, goldsrc_connect_packet.data, adr );
+	Con_DPrintf( "%s: resending existing Steam connect packet to %s\n", __func__, NET_AdrToString( adr ));
+	return true;
+}
+
 void CL_SendGoldSrcConnectPacket( netadr_t adr, int challenge, const void *ticket, size_t ticketlen )
 {
 	sizebuf_t send;
 	byte send_buf[2048];
 	char protinfo[MAX_INFO_STRING];
 
+	CL_ClearGoldSrcConnectPacket();
 	protinfo[0] = 0;
 
 	Info_SetValueForKey( protinfo, "prot", "3", sizeof( protinfo )); // steam auth type
@@ -1481,7 +1519,24 @@ void CL_SendGoldSrcConnectPacket( netadr_t adr, int challenge, const void *ticke
 	}
 
 	if( MSG_CheckOverflow( &send ))
+	{
 		Con_Printf( S_ERROR "%s: %s overflow!\n", __func__, MSG_GetName( &send ) );
+		return;
+	}
+
+	if( ticket && ticketlen )
+	{
+		goldsrc_connect_packet.address = adr;
+		goldsrc_connect_packet.challenge = challenge;
+		goldsrc_connect_packet.server_steamid = cls.server_steamid;
+		goldsrc_connect_packet.secure = cls.vac2_secure;
+		goldsrc_connect_packet.appid = Cvar_VariableInteger( "cl_steam_appid" );
+		goldsrc_connect_packet.deadline = Platform_DoubleTime() + 60.0;
+		Q_strncpy( goldsrc_connect_packet.userinfo, cls.userinfo, sizeof( goldsrc_connect_packet.userinfo ));
+		Q_strncpy( goldsrc_connect_packet.gamefolder, GI->gamefolder, sizeof( goldsrc_connect_packet.gamefolder ));
+		goldsrc_connect_packet.size = MSG_GetNumBytesWritten( &send );
+		memcpy( goldsrc_connect_packet.data, MSG_GetData( &send ), goldsrc_connect_packet.size );
+	}
 
 	NET_SendPacket( NS_CLIENT, MSG_GetNumBytesWritten( &send ), MSG_GetData( &send ), adr );
 	Con_Printf( "Trying to connect with GoldSrc 48 protocol\n" );
@@ -1536,6 +1591,8 @@ static void CL_SendConnectPacket( connprotocol_t proto, int challenge )
 		// from steam broker, which is asynchronous process by nature
 		if( !Q_stricmp( cl_ticket_generator.string, "steam" ))
 		{
+			if( CL_ResendGoldSrcConnectPacket( adr, challenge ))
+				return;
 			if( SteamBroker_InitiateGameConnection( adr, challenge ))
 			{
 				// we are waiting for the broker response...
@@ -2131,6 +2188,7 @@ This is also called on Host_Error, so it shouldn't cause any errors
 */
 void CL_Disconnect( void )
 {
+	CL_ClearGoldSrcConnectPacket();
 	if( cls.state == ca_disconnected )
 	{
 		HTTP_CancelDownloads();
@@ -3292,7 +3350,8 @@ static void CL_ConnectionlessPacket( netadr_t from, sizebuf_t *msg )
 	Cmd_TokenizeString( args );
 	c = Cmd_Argv( 0 );
 
-	if( cl_log_outofband.value )
+	if( cl_log_outofband.value || ( cl_goldsrc_debug.value >= 1 &&
+		cls.state == ca_connecting && CL_IsFromConnectingServer( from )))
 		Con_Reportf( "%s: %s : %s\n", __func__, NET_AdrToString( from ), c );
 
 	// server connection

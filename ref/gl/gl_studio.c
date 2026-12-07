@@ -87,6 +87,7 @@ typedef struct
 	vec3_t		lightcolor;		// averaging lightcolor
 	vec3_t		blightvec[MAXSTUDIOBONES];	// bone light vecs
 	vec3_t		lightvalues[MAXSTUDIOVERTS];	// precomputed lightvalues per each shared vertex of submodel
+	byte		normalcolors[MAXSTUDIOVERTS][3];
 
 	// chrome stuff
 	vec3_t		chrome_origin;
@@ -1442,7 +1443,10 @@ static void R_StudioSetColorArray( short *ptricmds, vec3_t *pstudionorms, byte *
 	float	*lv = (float *)g_studio.lightvalues[ptricmds[1]];
 
 	color[3] = tr.blend * 255;
-	R_LightLambert( g_studio.lightpos[ptricmds[0]], pstudionorms[ptricmds[1]], lv, color );
+	if( !g_studio.numlocallights )
+		VectorCopy( g_studio.normalcolors[ptricmds[1]], color );
+	else
+		R_LightLambert( g_studio.lightpos[ptricmds[0]], pstudionorms[ptricmds[1]], lv, color );
 }
 
 static void R_StudioSetColorBegin( short *ptricmds, vec3_t *pstudionorms )
@@ -1990,7 +1994,8 @@ static void R_StudioDrawPoints( void )
 		{
 			R_StudioComputeSkinMatrix( &pvertweight[i], skinMat );
 			Matrix3x4_VectorTransform( skinMat, pstudioverts[i], g_studio.verts[i] );
-			R_LightStrength( pvertbone[i], pstudioverts[i], g_studio.lightpos[i] );
+			if( g_studio.numlocallights )
+				R_LightStrength( pvertbone[i], pstudioverts[i], g_studio.lightpos[i] );
 		}
 
 		for( int i = 0; i < numnorms; i++ )
@@ -2004,8 +2009,11 @@ static void R_StudioDrawPoints( void )
 		for( int i = 0; i < numverts; i++ )
 			Matrix3x4_VectorTransform( g_studio.bonestransform[pvertbone[i]], pstudioverts[i], g_studio.verts[i] );
 
-		for( int i = 0; i < numverts; i++ )
-			R_LightStrength( pvertbone[i], pstudioverts[i], g_studio.lightpos[i] );
+		if( g_studio.numlocallights )
+		{
+			for( int i = 0; i < numverts; i++ )
+				R_LightStrength( pvertbone[i], pstudioverts[i], g_studio.lightpos[i] );
+		}
 	}
 
 	// generate shared normals for properly scaling glowing shell
@@ -2052,6 +2060,12 @@ static void R_StudioDrawPoints( void )
 				R_StudioLightingColor( lv_tmp, g_nFaceFlags, g_studio.lightvalues[k] );
 			}
 		}
+	}
+
+	if( !g_studio.numlocallights )
+	{
+		for( int normal = 0; normal < k; normal++ )
+			VectorScale( g_studio.lightvalues[normal], 255.0f, g_studio.normalcolors[normal] );
 	}
 
 	if( r_studio_sort_textures.value && need_sort )

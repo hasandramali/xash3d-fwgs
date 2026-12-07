@@ -621,17 +621,22 @@ void R_EntityDynamicLight( cl_entity_t *ent, alight_t *plight, qboolean draw_wor
 	// scale lightdir by light intentsity
 	VectorScale( lightDir, total, lightDir );
 
-	for( uint lnum = 0; lnum < MAX_DLIGHTS; lnum++ )
+	for( uint lnum = 0; r_dynamic->value && lnum < MAX_DLIGHTS; lnum++ )
 	{
 		const dlight_t *dl = &gp_dlights[lnum];
 
-		if( dl->die < time || !r_dynamic->value )
+		if( dl->die < time || dl->radius <= 0.0f )
 			continue;
 
 		vec3_t dist;
 		VectorSubtract( ent->origin, dl->origin, dist );
 
-		float radius = VectorLength( dist );
+		float distanceSquared = DotProduct( dist, dist );
+		float radiusSquared = dl->radius * dl->radius;
+		if( distanceSquared > radiusSquared )
+			continue;
+
+		float radius = sqrt( distanceSquared );
 		float add = ( dl->radius - radius );
 
 		if( add > 0.0f )

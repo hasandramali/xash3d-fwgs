@@ -116,6 +116,7 @@ static struct touch_s
 
 	float forward;
 	float side;
+	int arcade_axis;
 	float yaw;
 	float pitch;
 
@@ -745,6 +746,7 @@ static void Touch_ResetSticks( void )
 	for( touch_button_t *button = touch.list_user.first; button; button = button->next )
 		Touch_ReleaseStick( button );
 	touch.move_stick = false;
+	touch.arcade_axis = 0;
 }
 
 static void Touch_RemoveButtonFromList( touchbuttonlist_t *list, const char *name, qboolean privileged )
@@ -2358,6 +2360,7 @@ static qboolean Touch_ButtonPress( touchbuttonlist_t *list, touchEventType type,
 			{
 				touch.move_finger = -1;
 				touch.forward = touch.side = 0;
+				touch.arcade_axis = 0;
 				touch.move_button = NULL;
 			}
 			// release look buttons
@@ -2660,6 +2663,38 @@ int IN_TouchEvent( touchEventType type, int fingerID, float x, float y, float dx
 	return Touch_ControlsEvent( type, fingerID, x, y, dx, dy );
 }
 
+static void Touch_ArcadeMove( float *forward, float *side )
+{
+	const float forward_amount = fabsf( *forward );
+	const float side_amount = fabsf( *side );
+
+	if( !isfinite( forward_amount ) || !isfinite( side_amount ) ||
+		Q_max( forward_amount, side_amount ) <= 0.2f )
+	{
+		touch.arcade_axis = 0;
+		*forward = *side = 0;
+		return;
+	}
+
+	if( !touch.arcade_axis )
+		touch.arcade_axis = forward_amount >= side_amount ? 1 : 2;
+	else if( touch.arcade_axis == 1 && side_amount > forward_amount * 1.25f )
+		touch.arcade_axis = 2;
+	else if( touch.arcade_axis == 2 && forward_amount > side_amount * 1.25f )
+		touch.arcade_axis = 1;
+
+	if( touch.arcade_axis == 1 )
+	{
+		*forward = *forward > 0 ? 1 : -1;
+		*side = 0;
+	}
+	else
+	{
+		*side = *side > 0 ? 1 : -1;
+		*forward = 0;
+	}
+}
+
 void Touch_GetMove( float *forward, float *side, float *pitch, float *yaw )
 {
 	if( cls.key_dest != key_game || touch.state != state_none || ( !touch_enable.value && !touch.clientonly ))
@@ -2667,9 +2702,22 @@ void Touch_GetMove( float *forward, float *side, float *pitch, float *yaw )
 	if( cls.key_dest == key_game && touch.state == state_none &&
 		( touch_enable.value || touch.clientonly ) && ( !touch.move_stick || touch.move_finger != -1 ))
 	{
-		*forward += touch.forward;
-		*side += touch.side;
+		const frame_t *frame = &cl.frames[cl.parsecountmod];
+		float move_forward = touch.forward, move_side = touch.side;
+
+		if( cl_sven_proto && cls.state == ca_active && frame->valid &&
+			!frame->clientdata.deadflag && !frame->clientdata.iuser1 &&
+			frame->playerstate[cl.playernum].movetype == MOVETYPE_WALK &&
+			FBitSet( frame->clientdata.flags, FL_FLY ))
+			Touch_ArcadeMove( &move_forward, &move_side );
+		else
+			touch.arcade_axis = 0;
+
+		*forward += move_forward;
+		*side += move_side;
 	}
+	else
+		touch.arcade_axis = 0;
 	*pitch += touch.pitch;
 	*yaw += touch.yaw;
 	touch.yaw = touch.pitch = 0;
