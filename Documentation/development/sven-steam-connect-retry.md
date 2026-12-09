@@ -1,114 +1,116 @@
-# Steam bağlantı tekrarları — 2026-12-07
+# Steam connection retries — 2026-12-07
 
-## Gözlem ve sınır
+## Observation and limits
 
-Yeni engine.log ve xash_logs.txt aynı başlangıçtan sbmesh
-109.176.229.158:27022 adresine beş giriş denemesi içeriyor.
-Challenge aynı kalıyor; her denemede yeni sb_connect request ID,
-ownership ticket ve game-connect token üretiliyor. Android AuthList
-ACK'leri ilgili CRC'yi içeriyor; ownership sonucu da başarılı.
-AuthList'teki ticket sayısı1'den5'e yükseliyor.
+The new engine.log and xash_logs.txt contain five attempts from the same
+application session to join sbmesh at 109.176.229.158:27022.
+The challenge stays unchanged, but each attempt generates a new sb_connect
+request ID, ownership ticket and game-connect token. Android AuthList ACKs
+include the corresponding CRC; the ownership result is also successful.
+The AuthList ticket count rises from 1 to 5.
 
-Bu kayıtta CM/broker bağlantı hatası, sunucudan kabul veya açık ret
-yanıtı yok. FastDL henüz başlamıyor. Önce başka bir uzak sunucudan
-disconnect yapılması bu yeni kayıtta ön koşul değil. Dolayısıyla
-disconnect'in tek neden olduğu veya bir Cloudflare/FastDL hatası
-bulunduğu sonucuna varılmadı.
+This recording contains no CM/broker connection failure, server acceptance
+or explicit rejection. FastDL has not started yet. Disconnecting from another
+remote server is not a prerequisite in this new recording. Therefore, neither
+disconnect as the sole cause nor a Cloudflare/FastDL failure was established.
 
-Kesin bulunan istemci davranışı: UDP connect tekrarında bilet/CM
-kaydının ve cdkey'nin yeniden oluşturulması. Bunun sunucunun yavaş
-doğrulamasını yeniden başlatması bir olasılık; sunucu logu olmadan
-bu sunucunun sessizliğinin kesin nedeni olduğu iddia edilemez.
+Confirmed client behavior: the ticket/CM record and cdkey are regenerated on
+UDP connect retries. This might restart slow server-side validation, but without
+a server log it cannot be claimed as the definite cause of this server's silence.
 
-## Düzeltme
+## Fix
 
-- Gerçek Steam biletiyle hazırlanmış son connect datagramı, yalnız
-  aynı giriş denemesinde tekrar gönderilmek üzere tutulur. Yeniden
-  serileştirilmediği için ticket, cdkey ve userinfo aynı kalır.
-- Cache yalnız ca_connecting/GoldSrc için, aynı adres+port, challenge,
-  server SteamID, secure bayrağı, appid ayarı, gamefolder ve userinfo
-  ile kullanılabilir. En fazla60 saniye geçerlidir; tek2048-byte
-  datagram ve sabit metadata içerir. Sahte/null-ticket yolu cache'lenmez.
-- Manuel disconnect (zaten disconnected olsa bile), bilet iptali
-  ve broker transport kaybı cache'in bütün belleğini sıfırlar.
-  Yeni bağlantı eski sunucunun biletini kullanamaz.
-- Bilet hâlâ beklenirken aynı binding için ikinci CM işi başlatılmaz.
-  Mevcut15 saniyelik watchdog deadline'ı her tekrarda ötelenmez.
-  Challenge/adres/SteamID/appid/secure değişirse yeni request başlar.
-  Gönderim başarısızlığında eski deadline yeni isteğe miras kalmaz.
-- Taşan connect paketi gönderilmez/cache'lenmez; wire boyut limiti
-  büyütülmedi. Mevcut bağlantı tekrar sayısı ve sunucu politikası
-  değiştirilmedi.
-- cl_goldsrc_debug>=1 ile bağlanılan sunucunun connectionless
-  yanıtları da görünür. Varsayılan konsola yeni per-frame spam eklenmedi.
+- The last connect datagram prepared with a real Steam ticket is retained only
+  for retransmission during the same connection attempt. Because it is not
+  serialized again, the ticket, cdkey and userinfo remain identical.
+- The cache is valid only for ca_connecting/GoldSrc, with matching address+port,
+  challenge, server SteamID, secure flag, appid setting, gamefolder and userinfo.
+  Its maximum lifetime is 60 seconds; it holds one 2048-byte datagram and fixed
+  metadata. The fake/null-ticket path is not cached.
+- Manual disconnect, even if already disconnected, ticket cancellation and
+  broker transport loss zero the entire cache. A new connection cannot reuse
+  another server's ticket.
+- While a ticket is pending, a second CM job is not started for the same binding.
+  Retries do not extend the existing 15-second watchdog deadline. Changes to
+  challenge/address/SteamID/appid/secure start a new request. A failed send does
+  not let the new request inherit the old deadline.
+- Overflowed connect packets are neither sent nor cached; the wire-size limit
+  was not increased. Existing connection retry counts and server policy
+  were not changed.
+- With cl_goldsrc_debug>=1, connectionless replies from the server being joined
+  are also visible. No new per-frame spam was added to the default console.
 
-Paylaşılan engine yolu Android/iOS için geçerlidir; launcher/auth
-mesaj biçimleri, imzalı ownership ticket içeriği ve lisans/VAC kuralları
-değiştirilmedi. Sunucuya özel adres/model/weapon eşlemesi eklenmedi.
+The shared engine path applies to Android/iOS; launcher/auth message formats,
+signed ownership ticket contents and license/VAC rules are unchanged.
+No server-specific address/model/weapon mappings were added.
 
-## Doğrulama
+## Validation
 
-scripts/tests/test_sven_steam_connect_retry.py gerçek C cache/builder ve
-broker request/cancel gövdelerini kontrollü engine sınırlarında
-ASan/UBSan ile yürütür. Beş tekrarın byte-byte aynı paketi göndermesi,
-yeni cdkey üretilmemesi, binding/timeout/lifecycle invalidation,
-overflow, fake-ticket ve yavaş CM/pending request senaryoları sınanır.
-Disconnect ve broker-loss çağrı yerleri ayrıca kaynak üzerinden denetlenir.
+scripts/tests/test_sven_steam_connect_retry.py runs the actual C cache/builder
+and broker request/cancel bodies at controlled engine boundaries under
+ASan/UBSan. It tests five byte-identical retransmissions, no new cdkey generation,
+binding/timeout/lifecycle invalidation, overflow, fake tickets and slow
+CM/pending-request scenarios. Disconnect and broker-loss call sites are also
+checked in the source.
 
-cl_main.c ve cl_steam.c gerçek başlıklarıyla ARM64/Termux clang C syntax
-kontrolünden geçti. Bu, SDL linkli APK/iOS derlemesi veya gerçek Steam
-sunucusunun yeni build'i kabul ettiğinin kanıtı değildir.
-Yeni build ile sbmesh canlı bağlantı testi gereklidir. Sessizlik sürerse
-cl_goldsrc_debug1 kaydı artık connectionless yanıtları da gösterecektir;
-sunucu logu veya ağ yakalaması ek ayırıcı kanıt olabilir.
+cl_main.c and cl_steam.c passed ARM64/Termux clang C syntax checks against their
+actual headers. This is not an SDL-linked APK/iOS build or proof that a real
+Steam server accepts the new build.
+A live sbmesh connection test with the new build is required. If silence
+continues, a cl_goldsrc_debug 1 recording will now also show connectionless
+replies; a server log or packet capture may provide additional distinguishing
+evidence.
 
-## Başarılı kayıt ve zorla kapatma sonrası reconnect
+## Successful recording and reconnect after force-stop
 
-engine1.log aynı68366c9 build'inde, yaklaşık altı dakika sonraki yeni
-çalıştırmada sbmesh'e ilk denemede kabul ve tamamlanan signon gösteriyor.
-Başarısız kayıtta ownership/AuthList onayları da başarılıydı.
-Kabulden önce FastDL aşaması başlamadığı için oyun dosyası önbelleği,
-bu iki kayıttaki accept/no-accept farkını doğrudan açıklamaz. Beklerken
-eski oturumun sona ermesi olasıdır; bu iki kayıt tek başına kanıtlamaz.
-Başarılı kayıt henüz bu yamayı içermediğinden yama başarısı sayılmaz.
+engine1.log shows first-attempt acceptance and completed signon on sbmesh with
+the same 68366c9 build, in a new application session approximately six minutes
+later. Ownership/AuthList acknowledgements were also successful in the failed
+recording. Because FastDL does not start before acceptance, game-file caching
+does not directly explain the accept/no-accept difference between these logs.
+An old session may have expired during the wait; these two recordings alone
+do not prove this. The successful recording does not yet include this patch
+and therefore does not demonstrate its success.
 
-Ek kaynak karşılaştırması:
+Additional source comparison:
 
-- steam-refs/goldsrc-reverse/engine/net_ws.cpp ve
-  steam-refs/ReHLDS_Sven/rehlds/engine/net_ws.cpp clientport27005 kullanır.
-- İlgili sv_main.cpp SV_ConnectClient akışı aynı tam uzak adresi
-  (IP+UDP portu) reconnect olarak tanır. Eski oyuncu callback'i/Steam
-  disconnect bildirimi yapılıp yeni bağlantı standart auth yolundan geçer.
-  ReHLDS_FIXES dalında10 saniyeden eski aynı-IP kayıtları için ayrıca
-  gevşetilmiş eşleşme vardır; portun ona bağlı davranması gerekmiyor.
-- Bunlar mevcut kaynak referanslarıdır; bütün özel Sven sunucularının
-  aynı reconnect politikasını kullandığının binary/canlı kanıtı değildir.
+- steam-refs/goldsrc-reverse/engine/net_ws.cpp and
+  steam-refs/ReHLDS_Sven/rehlds/engine/net_ws.cpp use clientport 27005.
+- The corresponding sv_main.cpp SV_ConnectClient flow recognizes the same full
+  remote address (IP+UDP port) as a reconnect. It invokes the old player's
+  callback/Steam disconnect notification, then processes the new connection
+  through standard authentication. The ReHLDS_FIXES branch also has relaxed
+  matching for same-IP records older than 10 seconds; the port does not need
+  to depend on that behavior.
+- These are existing source references, not binary/live evidence that every
+  custom Sven server uses the same reconnect policy.
 
-Bizde clientport0 olduğundan süreç tekrar açıldığında farklı yerel UDP
-portu seçiliyordu. Varsayılan27005'e uyarlandı. Explicit -clientport,
-ip_clientport, cl_nat ve port meşgulse ephemeral fallback davranışı
-korundu. Paylaşılan engine yolu Android/iOS için geçerli; uygulamanın
-force-stop sırasında kod çalıştırabildiği varsayılmadı.
+Our clientport was 0, so restarting the process selected a different local
+UDP port. The default was changed to 27005. Explicit -clientport, ip_clientport,
+cl_nat and the ephemeral fallback when the port is occupied are preserved.
+The shared engine path applies to Android/iOS; the app is not assumed to be
+able to execute code during force-stop.
 
-Bu bir eski oyuncuyu SteamID beyanıyla silme veya doğrulamayı atlama
-işlemi değildir. Aynı dış adres korunursa sunucunun mevcut reconnect
-policy'sine ulaşmayı kolaylaştırır. NAT farklı port verirse, IP/ağ
-değişirse, başka süreç27005'i tutarsa veya özel sunucu reconnect'i
-engellerse eski oturumun timeout'unu istemci zorla kaldıramaz.
-Bu durumlar için garanti edilmiş anlık slot devralma iddiası yoktur.
-Belirsiz her Steam validation reddine kör retry döngüsü eklenmedi.
+This does not delete an old player based on a claimed SteamID or bypass
+authentication. If the external address is preserved, it makes the server's
+existing reconnect policy easier to reach. If NAT assigns a different port,
+the IP/network changes, another process holds 27005 or a custom server blocks
+reconnects, the client cannot forcibly remove the old session's timeout.
+Instant slot takeover is not guaranteed in these cases. No blind retry loop
+was added for every ambiguous Steam validation rejection.
 
-Broker transport kaybı ayrıca pending request ID/deadline'ını geçersiz
-kılar; eski TCP oturumunun bekleyen işi yeni broker'a miras kalmaz.
+Broker transport loss also invalidates the pending request ID/deadline;
+a pending job from the old TCP session is not inherited by the new broker.
 
-Ek regression gerçek NET_OpenIP gövdesini POSIX UDP socket'leriyle
-çalıştırır: üç socket kapat/aç döngüsünde sunucunun aynı kaynak IP/portu
-görmesi, port meşgul fallback'i, cl_nat, explicit port ve port0 seçimi.
-Bu yerel socket testi NAT/Steam sunucu davranışının veya SIGKILL sırasında
-sağlıklı quit gönderiminin kanıtı değildir.
+The additional regression runs the actual NET_OpenIP body using POSIX UDP
+sockets: the server observes the same source IP/port across three socket
+close/open cycles; occupied-port fallback, cl_nat, explicit ports and port 0
+are covered. This local socket test does not prove NAT/Steam server behavior
+or graceful quit transmission during SIGKILL.
 
-Son doğrulama: üç hedefli test3.795s, bütün206 Sven regresyon
-testi142.999s ile geçti. Üç değişen C çeviri birimi gerçek başlıklarla,
-XASH_ENGINE_TESTS kapalı/açık ARM64 clang syntax kontrolünden geçti.
-Tam APK/iOS linki ve cihazda sbmesh/force-stop reconnect testi yapılmadı.
-resvenclient ve HLSDK server portu bu çalışmada değiştirilmedi.
+Final validation: three targeted tests passed in 3.795s, and all 206 Sven
+regressions passed in 142.999s. The three changed C translation units passed
+ARM64 clang syntax checks with actual headers, with XASH_ENGINE_TESTS both
+disabled and enabled. A full APK/iOS link and device testing of sbmesh/force-stop
+reconnect were not performed. resvenclient and the HLSDK server port were
+not changed in this work.

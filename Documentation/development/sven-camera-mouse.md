@@ -1,31 +1,31 @@
-# Thirdperson fare ile kilit kontrolü
+# Third-person mouse lock controls
 
-- Mevcut `+cammousemove` / `-cammousemove` komutları, eski platforma bağlı
-  masaüstü imleç yolu yerine touch-orbit kilit oturumunu kullanır.
-- Örnek: `bind MOUSE3 +cammousemove`. Thirdperson'da tuş tutulurken fare,
-  oyuncunun bakışı yerine kamera yaw/pitch değerlerini değiştirir.
-- MWHEELUP yakınlaştırır, MWHEELDOWN uzaklaştırır; adım 10 birimdir.
-  `cam_idealdist` aralığı mevcut dokunmatik kontrol gibi -150 ile 150'dir.
-  Kilit sırasında tekerlek, silah değiştirme binding'ine iletilmez.
-- Tuş bırakılınca komutun açtığı kilit kapanır ve mevcut yedi saniyelik
-  geri dönüş süresi başlar. Önceden çift dokunmayla açılmış kalıcı kilit
-  varsa komut bırakıldığında o kilit korunur.
-- Her iki kilit yolunun `cam_zoffset` değeri -15'ten -16'ya indirildi.
-  Oturum bitince önceki pitch, mesafe ve yükseklik geri gelir; yaw mevcut
-  touch-orbit davranışındaki gibi sıfıra döner.
-- Kilit karesinin çerçeve alfa değeri128'den100'e indirildi: önceki
-  görünümden yaklaşık11 yüzde puan daha saydamdır. Boyut ve hit alanı değişmez.
-- Firstperson, HUD reset ve kamera state temizliği kilidi iptal eder.
-  Input state temizliği basılı fare komutunu bırakır. SvenUI kamera
-  kontrolü veya intermission sırasında yeni fare kilidi başlatılmaz.
+- The existing `+cammousemove` / `-cammousemove` commands use the touch-orbit
+  lock session instead of the old platform-dependent desktop cursor path.
+- Example: `bind MOUSE3 +cammousemove`. While held in third person, the mouse
+  changes camera yaw/pitch rather than the player's view direction.
+- MWHEELUP zooms in and MWHEELDOWN zooms out, in steps of 10 units.
+  The `cam_idealdist` range is -150 to 150, matching the existing touch controls.
+  While locked, wheel input is not forwarded to weapon-switch bindings.
+- Releasing the button ends the lock started by this command and starts the
+  existing seven-second return timeout. If a persistent double-tap lock was
+  already active, releasing the command preserves that lock.
+- Both lock paths lower `cam_zoffset` from -15 to -16.
+  Ending the session restores the previous pitch, distance and height; yaw
+  returns to zero, matching the existing touch-orbit behavior.
+- The lock square's border alpha was reduced from 128 to 100: approximately
+  11 percentage points more transparent. Its size and hit area are unchanged.
+- First-person mode, HUD reset and camera-state cleanup cancel the lock.
+  Input-state cleanup releases the held mouse command. A new mouse lock cannot
+  start during SvenUI camera control or intermission.
 
-## Doğrulama
+## Validation
 
 `python -m unittest discover -s scripts/tests -p test_sven_touch_orbit.py -v`
-gerçek orbit metotlarını, komut callback'lerini ve HUD klavye callback'ini
-ASan/UBSan ile sınar. Basılı tutma, tekrar press, normal/touch kilit çakışması,
-tekerlek yönleri/sınırları, timeout, reset, firstperson ve pinch kapsanır.
+tests the actual orbit methods, command callbacks and HUD keyboard callback
+under ASan/UBSan. Coverage includes holding, repeated presses, normal/touch lock
+overlap, wheel directions/limits, timeout, reset, first person and pinch input.
 
-ARM64 client derlemesi geçti. Cihaz üzerinde fiziksel fareyle görsel test
-henüz yapılmadı; FWGS relative-look ve GoldSource mouse-delta yolları ayrı
-olarak kamera yönlendirmesine bağlandı.
+The ARM64 client build passed. Visual testing with a physical mouse on a device
+has not yet been performed; FWGS relative-look and GoldSource mouse-delta paths
+were both connected to camera control.

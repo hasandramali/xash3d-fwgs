@@ -1975,14 +1975,14 @@
           "line": 207
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "adv_vehicle_thinker",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "aiscripted_sequence",
@@ -1995,7 +1995,7 @@
           "line": 122
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ambient_generic",
@@ -2008,14 +2008,14 @@
           "line": 133
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ambient_music",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_357",
@@ -2028,7 +2028,7 @@
           "line": 464
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_556",
@@ -2041,7 +2041,7 @@
           "line": 381
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_556clip",
@@ -2054,7 +2054,7 @@
           "line": 382
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_762",
@@ -2067,7 +2067,7 @@
           "line": 304
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_9mmAR",
@@ -2080,7 +2080,7 @@
           "line": 345
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_9mmbox",
@@ -2093,7 +2093,7 @@
           "line": 371
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_9mmclip",
@@ -2106,7 +2106,7 @@
           "line": 266
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_ARgrenades",
@@ -2119,7 +2119,7 @@
           "line": 399
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_buckshot",
@@ -2132,7 +2132,7 @@
           "line": 498
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_crossbow",
@@ -2145,7 +2145,7 @@
           "line": 574
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_egonclip",
@@ -2158,7 +2158,7 @@
           "line": 554
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_gaussclip",
@@ -2171,7 +2171,7 @@
           "line": 634
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_glockclip",
@@ -2184,7 +2184,7 @@
           "line": 265
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_medkit",
@@ -2197,7 +2197,7 @@
           "line": 442
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_mp5clip",
@@ -2210,7 +2210,7 @@
           "line": 344
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_mp5grenades",
@@ -2223,7 +2223,7 @@
           "line": 398
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_rpgclip",
@@ -2236,21 +2236,21 @@
           "line": 640
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_spore",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_sporeclip",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "ammo_uziclip",
@@ -2263,7 +2263,7 @@
           "line": 28
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "beam",
@@ -2276,7 +2276,7 @@
           "line": 159
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "bmortar",
@@ -2289,7 +2289,7 @@
           "line": 118
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "bodyque",
@@ -2302,7 +2302,7 @@
           "line": 206
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "button_target",
@@ -2315,7 +2315,7 @@
           "line": 1291
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "cine_blood",
@@ -2328,7 +2328,7 @@
           "line": 193
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "controller_energy_ball",
@@ -2341,7 +2341,7 @@
           "line": 1308
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "controller_head_ball",
@@ -2354,7 +2354,7 @@
           "line": 1125
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "crossbow_bolt",
@@ -2367,21 +2367,21 @@
           "line": 50
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "custom",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "custom_precache",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "cycler",
@@ -2394,7 +2394,7 @@
           "line": 76
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "cycler_prdroid",
@@ -2407,7 +2407,7 @@
           "line": 88
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "cycler_sprite",
@@ -2420,7 +2420,7 @@
           "line": 237
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "cycler_weapon",
@@ -2433,7 +2433,7 @@
           "line": 312
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "cycler_wreckage",
@@ -2446,7 +2446,7 @@
           "line": 392
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "desert_eagle_spot",
@@ -2459,14 +2459,14 @@
           "line": 10
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "displacer_portal",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_beam",
@@ -2479,7 +2479,7 @@
           "line": 399
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_beverage",
@@ -2492,7 +2492,7 @@
           "line": 2121
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_blood",
@@ -2505,7 +2505,7 @@
           "line": 1673
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_bubbles",
@@ -2518,7 +2518,7 @@
           "line": 55
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_debris",
@@ -2531,7 +2531,7 @@
           "line": 1204
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_explosion",
@@ -2544,7 +2544,7 @@
           "line": 106
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_fade",
@@ -2557,14 +2557,14 @@
           "line": 1897
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_fog",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_funnel",
@@ -2577,7 +2577,7 @@
           "line": 2069
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_global",
@@ -2590,7 +2590,7 @@
           "line": 62
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_glow",
@@ -2603,7 +2603,7 @@
           "line": 1086
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_laser",
@@ -2616,7 +2616,7 @@
           "line": 915
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_lightning",
@@ -2629,7 +2629,7 @@
           "line": 398
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_message",
@@ -2642,14 +2642,14 @@
           "line": 1963
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_model",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_render",
@@ -2662,21 +2662,21 @@
           "line": 467
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_render_individual",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_sentence",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_shake",
@@ -2689,7 +2689,7 @@
           "line": 1811
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_shooter",
@@ -2702,7 +2702,7 @@
           "line": 1467
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_smoker",
@@ -2715,7 +2715,7 @@
           "line": 1194
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_sound",
@@ -2728,7 +2728,7 @@
           "line": 820
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_spark",
@@ -2741,7 +2741,7 @@
           "line": 1203
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_sprite",
@@ -2754,28 +2754,28 @@
           "line": 1127
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_spritetrain",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_weather",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "env_xenmaker",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "fireanddie",
@@ -2788,14 +2788,14 @@
           "line": 1287
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_adv_vehicle",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_breakable",
@@ -2808,7 +2808,7 @@
           "line": 126
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_button",
@@ -2821,14 +2821,14 @@
           "line": 460
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_clip",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_conveyor",
@@ -2841,7 +2841,7 @@
           "line": 148
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_door",
@@ -2854,7 +2854,7 @@
           "line": 266
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_door_rotating",
@@ -2867,7 +2867,7 @@
           "line": 859
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_friction",
@@ -2880,7 +2880,7 @@
           "line": 59
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_guntarget",
@@ -2893,7 +2893,7 @@
           "line": 2081
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_healthcharger",
@@ -2906,7 +2906,7 @@
           "line": 124
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_illusionary",
@@ -2919,7 +2919,7 @@
           "line": 207
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_ladder",
@@ -2932,21 +2932,21 @@
           "line": 1724
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_mirror",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_monitor",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_monsterclip",
@@ -2959,7 +2959,7 @@
           "line": 251
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_mortar_field",
@@ -2972,14 +2972,14 @@
           "line": 56
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_op4mortarcontroller",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_pendulum",
@@ -2992,7 +2992,7 @@
           "line": 707
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_plat",
@@ -3005,7 +3005,7 @@
           "line": 231
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_platrot",
@@ -3018,14 +3018,14 @@
           "line": 513
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_portal",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_pushable",
@@ -3038,7 +3038,7 @@
           "line": 813
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_recharge",
@@ -3051,7 +3051,7 @@
           "line": 66
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_rot_button",
@@ -3064,7 +3064,7 @@
           "line": 868
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_rotating",
@@ -3077,7 +3077,7 @@
           "line": 300
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_tank",
@@ -3090,7 +3090,7 @@
           "line": 709
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_tankcontrols",
@@ -3103,7 +3103,7 @@
           "line": 968
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_tanklaser",
@@ -3116,14 +3116,14 @@
           "line": 767
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_tanklaser_of",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_tankmortar",
@@ -3136,7 +3136,7 @@
           "line": 913
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_tankrocket",
@@ -3149,7 +3149,7 @@
           "line": 878
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_trackautochange",
@@ -3162,7 +3162,7 @@
           "line": 1971
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_trackchange",
@@ -3175,7 +3175,7 @@
           "line": 1629
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_tracktrain",
@@ -3188,7 +3188,7 @@
           "line": 914
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_train",
@@ -3201,7 +3201,7 @@
           "line": 623
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_traincontrols",
@@ -3214,7 +3214,7 @@
           "line": 1527
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_vehicle",
@@ -3227,7 +3227,7 @@
           "line": 62
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_vehiclecontrols",
@@ -3240,7 +3240,7 @@
           "line": 961
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_wall",
@@ -3253,7 +3253,7 @@
           "line": 63
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_wall_toggle",
@@ -3266,7 +3266,7 @@
           "line": 94
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "func_water",
@@ -3279,7 +3279,7 @@
           "line": 270
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_counter",
@@ -3292,7 +3292,7 @@
           "line": 713
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_counter_set",
@@ -3305,7 +3305,7 @@
           "line": 776
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_end",
@@ -3318,14 +3318,14 @@
           "line": 205
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_player_counter",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_player_equip",
@@ -3338,7 +3338,7 @@
           "line": 819
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_player_hurt",
@@ -3351,7 +3351,7 @@
           "line": 653
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_player_team",
@@ -3364,7 +3364,7 @@
           "line": 1005
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_score",
@@ -3377,14 +3377,14 @@
           "line": 157
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_slot_counter",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_team_master",
@@ -3397,7 +3397,7 @@
           "line": 377
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_team_set",
@@ -3410,7 +3410,7 @@
           "line": 475
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_text",
@@ -3423,7 +3423,7 @@
           "line": 242
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "game_zone_player",
@@ -3436,7 +3436,7 @@
           "line": 520
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "garg_stomp",
@@ -3449,7 +3449,7 @@
           "line": 91
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "gibshooter",
@@ -3462,28 +3462,28 @@
           "line": 1329
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "global_light_control",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "gonomespit",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "grappletongue",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "grenade",
@@ -3496,7 +3496,7 @@
           "line": 34
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "hornet",
@@ -3509,7 +3509,7 @@
           "line": 31
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "hvr_rocket",
@@ -3522,49 +3522,49 @@
           "line": 940
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "hyper_cube",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_adv_vehicle_attachement",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_adv_vehicle_control",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_adv_vehicle_seat",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_adv_vehicle_tire",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_adv_vehicle_weapon",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_bigmomma",
@@ -3577,7 +3577,7 @@
           "line": 55
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_intermission",
@@ -3590,7 +3590,7 @@
           "line": 5552
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_landmark",
@@ -3603,7 +3603,7 @@
           "line": 69
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_node",
@@ -3616,7 +3616,7 @@
           "line": 43
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_node_air",
@@ -3629,21 +3629,21 @@
           "line": 44
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_node_elevator",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_node_ladder",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_null",
@@ -3656,14 +3656,14 @@
           "line": 55
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_player_coop",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_player_deathmatch",
@@ -3676,14 +3676,14 @@
           "line": 67
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_player_dm2",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_player_start",
@@ -3696,7 +3696,7 @@
           "line": 68
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_target",
@@ -3709,7 +3709,7 @@
           "line": 32
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "info_teleport_destination",
@@ -3722,7 +3722,7 @@
           "line": 1913
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "infodecal",
@@ -3735,7 +3735,7 @@
           "line": 117
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_airtank",
@@ -3748,7 +3748,7 @@
           "line": 40
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_antidote",
@@ -3761,14 +3761,14 @@
           "line": 372
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_armorvest",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_battery",
@@ -3781,14 +3781,14 @@
           "line": 349
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_generic",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_healthkit",
@@ -3801,21 +3801,21 @@
           "line": 41
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_helmet",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_inventory",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_longjump",
@@ -3828,7 +3828,7 @@
           "line": 431
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_security",
@@ -3841,7 +3841,7 @@
           "line": 393
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_sodacan",
@@ -3854,7 +3854,7 @@
           "line": 2181
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "item_suit",
@@ -3867,28 +3867,28 @@
           "line": 296
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "kingpin_crawler_beam",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "kingpin_plasma_ball",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "kingpin_teleport_check",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "laser_spot",
@@ -3901,7 +3901,7 @@
           "line": 44
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "light",
@@ -3914,7 +3914,7 @@
           "line": 44
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "light_environment",
@@ -3927,7 +3927,7 @@
           "line": 143
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "light_spot",
@@ -3940,7 +3940,7 @@
           "line": 134
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "momentary_door",
@@ -3953,7 +3953,7 @@
           "line": 941
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "momentary_rot_button",
@@ -3966,21 +3966,21 @@
           "line": 981
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_alien_babyvoltigore",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_alien_commander",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_alien_controller",
@@ -3993,7 +3993,7 @@
           "line": 105
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_alien_grunt",
@@ -4006,7 +4006,7 @@
           "line": 124
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_alien_slave",
@@ -4019,21 +4019,21 @@
           "line": 98
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_alien_tor",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_alien_voltigore",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_apache",
@@ -4046,14 +4046,14 @@
           "line": 92
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_assassin_repel",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_babycrab",
@@ -4066,14 +4066,14 @@
           "line": 497
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_babygarg",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_barnacle",
@@ -4086,7 +4086,7 @@
           "line": 69
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_barney",
@@ -4099,7 +4099,7 @@
           "line": 91
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_barney_dead",
@@ -4112,7 +4112,7 @@
           "line": 802
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_bigmomma",
@@ -4125,21 +4125,21 @@
           "line": 310
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_blkop_apache",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_blkop_osprey",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_bloater",
@@ -4152,14 +4152,14 @@
           "line": 50
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_bodyguard",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_bullchicken",
@@ -4172,14 +4172,14 @@
           "line": 227
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_chumtoad",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cine2_hvyweapons",
@@ -4192,7 +4192,7 @@
           "line": 97
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cine2_scientist",
@@ -4205,7 +4205,7 @@
           "line": 96
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cine2_slave",
@@ -4218,7 +4218,7 @@
           "line": 98
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cine3_barney",
@@ -4231,7 +4231,7 @@
           "line": 100
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cine3_scientist",
@@ -4244,7 +4244,7 @@
           "line": 99
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cine_barney",
@@ -4257,7 +4257,7 @@
           "line": 95
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cine_panther",
@@ -4270,7 +4270,7 @@
           "line": 94
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cine_scientist",
@@ -4283,21 +4283,21 @@
           "line": 93
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cleansuit_scientist",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cleansuit_scientist_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_cockroach",
@@ -4310,7 +4310,7 @@
           "line": 61
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_flyer",
@@ -4323,7 +4323,7 @@
           "line": 111
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_flyer_flock",
@@ -4336,7 +4336,7 @@
           "line": 112
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_furniture",
@@ -4349,7 +4349,7 @@
           "line": 1189
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_gargantua",
@@ -4362,7 +4362,7 @@
           "line": 274
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_generic",
@@ -4375,7 +4375,7 @@
           "line": 42
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_gman",
@@ -4388,49 +4388,49 @@
           "line": 55
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_gonome",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_gonome_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_grunt_ally_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_grunt_ally_medic_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_grunt_ally_repel",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_grunt_ally_torch_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_grunt_repel",
@@ -4443,14 +4443,14 @@
           "line": 2360
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_handgrenade",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_headcrab",
@@ -4463,7 +4463,7 @@
           "line": 110
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_hevsuit_dead",
@@ -4476,7 +4476,7 @@
           "line": 5169
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_hgrunt_dead",
@@ -4489,7 +4489,7 @@
           "line": 2431
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_houndeye",
@@ -4502,7 +4502,7 @@
           "line": 114
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_human_assassin",
@@ -4515,7 +4515,7 @@
           "line": 106
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_human_grunt",
@@ -4528,63 +4528,63 @@
           "line": 189
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_human_grunt_ally",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_human_grunt_ally_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_human_medic_ally",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_human_medic_ally_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_human_torch_ally",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_human_torch_ally_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_hwgrunt",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_hwgrunt_repel",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_ichthyosaur",
@@ -4597,14 +4597,14 @@
           "line": 128
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_kingpin",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_leech",
@@ -4617,21 +4617,21 @@
           "line": 136
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_male_assassin",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_medic_ally_repel",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_miniturret",
@@ -4644,7 +4644,7 @@
           "line": 207
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_mortar",
@@ -4657,7 +4657,7 @@
           "line": 202
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_nihilanth",
@@ -4670,14 +4670,14 @@
           "line": 135
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_op4loader",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_osprey",
@@ -4690,28 +4690,28 @@
           "line": 106
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_otis",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_otis_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_pitdrone",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_player",
@@ -4724,7 +4724,7 @@
           "line": 36
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_rat",
@@ -4737,28 +4737,28 @@
           "line": 38
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_robogrunt",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_robogrunt_dead",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_robogrunt_repel",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_satchel",
@@ -4771,7 +4771,7 @@
           "line": 65
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_scientist",
@@ -4784,7 +4784,7 @@
           "line": 125
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_scientist_dead",
@@ -4797,7 +4797,7 @@
           "line": 1144
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_sentry",
@@ -4810,21 +4810,21 @@
           "line": 1147
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_shockroach",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_shocktrooper",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_sitting_scientist",
@@ -4837,7 +4837,7 @@
           "line": 1224
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_snark",
@@ -4850,21 +4850,21 @@
           "line": 76
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_sqknest",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_stukabat",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_tentacle",
@@ -4877,7 +4877,7 @@
           "line": 113
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_tentaclemaw",
@@ -4890,14 +4890,14 @@
           "line": 997
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_torch_ally_repel",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_tripmine",
@@ -4910,7 +4910,7 @@
           "line": 76
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_turret",
@@ -4923,7 +4923,7 @@
           "line": 206
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_vortigaunt",
@@ -4936,7 +4936,7 @@
           "line": 99
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_zombie",
@@ -4949,21 +4949,21 @@
           "line": 66
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_zombie_barney",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monster_zombie_soldier",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "monstermaker",
@@ -4976,7 +4976,7 @@
           "line": 64
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "multi_manager",
@@ -4989,7 +4989,7 @@
           "line": 288
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "multisource",
@@ -5002,7 +5002,7 @@
           "line": 135
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "my_monster",
@@ -5015,7 +5015,7 @@
           "line": 40
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "nihilanth_energy_ball",
@@ -5028,7 +5028,7 @@
           "line": 218
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "node_viewer",
@@ -5041,7 +5041,7 @@
           "line": 3703
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "node_viewer_fly",
@@ -5054,7 +5054,7 @@
           "line": 3705
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "node_viewer_human",
@@ -5067,7 +5067,7 @@
           "line": 3704
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "node_viewer_large",
@@ -5080,14 +5080,14 @@
           "line": 3706
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "op4mortar",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "path_corner",
@@ -5100,7 +5100,7 @@
           "line": 41
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "path_track",
@@ -5113,21 +5113,21 @@
           "line": 129
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "path_waypoint",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "pitdronespike",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "player",
@@ -5140,7 +5140,7 @@
           "line": 271
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "player_loadsaved",
@@ -5153,14 +5153,14 @@
           "line": 5455
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "player_respawn_zone",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "player_weaponstrip",
@@ -5173,21 +5173,21 @@
           "line": 5307
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "playerhornet",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "rpg_laser_spot",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "rpg_rocket",
@@ -5200,7 +5200,7 @@
           "line": 100
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "scripted_sentence",
@@ -5213,7 +5213,7 @@
           "line": 941
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "scripted_sequence",
@@ -5226,7 +5226,7 @@
           "line": 118
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "shock_beam",
@@ -5239,7 +5239,7 @@
           "line": 29
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "soundent",
@@ -5252,7 +5252,7 @@
           "line": 22
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "spark_shower",
@@ -5265,7 +5265,7 @@
           "line": 37
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "speaker",
@@ -5278,21 +5278,21 @@
           "line": 1671
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "sporegrenade",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "squadmaker",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "squidspit",
@@ -5305,7 +5305,7 @@
           "line": 74
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "streak_spiral",
@@ -5318,7 +5318,7 @@
           "line": 77
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "target_cdaudio",
@@ -5331,7 +5331,7 @@
           "line": 723
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "test_effect",
@@ -5344,7 +5344,7 @@
           "line": 1556
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "testhull",
@@ -5357,7 +5357,7 @@
           "line": 1498
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger",
@@ -5370,7 +5370,7 @@
           "line": 515
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_auto",
@@ -5383,7 +5383,7 @@
           "line": 121
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_autosave",
@@ -5396,7 +5396,7 @@
           "line": 1922
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_camera",
@@ -5409,14 +5409,14 @@
           "line": 2137
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_cameratarget",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_cdaudio",
@@ -5429,14 +5429,14 @@
           "line": 645
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_change_class",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_changelevel",
@@ -5449,28 +5449,28 @@
           "line": 1335
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_changemaxammo",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_changemodel",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_changesky",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_changetarget",
@@ -5483,28 +5483,28 @@
           "line": 2065
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_changevalue",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_condition",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_copyvalue",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_counter",
@@ -5517,35 +5517,35 @@
           "line": 1244
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_create_entity",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_createentity",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_cyclicobserver",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_effect",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_endsection",
@@ -5558,21 +5558,21 @@
           "line": 1961
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_entity_iterator",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_geneworm_hit",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_gravity",
@@ -5585,7 +5585,7 @@
           "line": 2030
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_hurt",
@@ -5598,28 +5598,28 @@
           "line": 566
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_hurt_remote",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_load",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_lookat",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_monsterjump",
@@ -5632,7 +5632,7 @@
           "line": 579
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_multiple",
@@ -5645,14 +5645,14 @@
           "line": 1041
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_numericdisplay",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_once",
@@ -5665,7 +5665,7 @@
           "line": 1088
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_push",
@@ -5678,28 +5678,28 @@
           "line": 1765
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_random",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_random_time",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_random_unique",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_relay",
@@ -5712,49 +5712,49 @@
           "line": 198
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_renameplayer",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_respawn",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_save",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_script",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_setcvar",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_setorigin",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_teleport",
@@ -5767,14 +5767,14 @@
           "line": 1904
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_track_goal",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_transition",
@@ -5787,14 +5787,14 @@
           "line": 1265
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trigger_vote",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "trip_beam",
@@ -5807,14 +5807,14 @@
           "line": 408
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "voltigoreshock",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_357",
@@ -5827,7 +5827,7 @@
           "line": 42
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_9mmAR",
@@ -5840,7 +5840,7 @@
           "line": 39
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_9mmar",
@@ -5853,7 +5853,7 @@
           "line": 40
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_9mmhandgun",
@@ -5866,7 +5866,7 @@
           "line": 39
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_crossbow",
@@ -5879,7 +5879,7 @@
           "line": 255
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_crowbar",
@@ -5892,14 +5892,14 @@
           "line": 28
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_displacer",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_eagle",
@@ -5912,7 +5912,7 @@
           "line": 94
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_egon",
@@ -5925,7 +5925,7 @@
           "line": 52
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_gauss",
@@ -5938,7 +5938,7 @@
           "line": 45
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_glock",
@@ -5951,14 +5951,14 @@
           "line": 38
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_grapple",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_handgrenade",
@@ -5971,7 +5971,7 @@
           "line": 38
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_hornetgun",
@@ -5984,7 +5984,7 @@
           "line": 43
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_m16",
@@ -5997,7 +5997,7 @@
           "line": 49
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_m249",
@@ -6010,7 +6010,7 @@
           "line": 109
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_medkit",
@@ -6023,7 +6023,7 @@
           "line": 116
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_minigun",
@@ -6036,7 +6036,7 @@
           "line": 48
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_mp5",
@@ -6049,14 +6049,14 @@
           "line": 38
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_pipewrench",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_python",
@@ -6069,7 +6069,7 @@
           "line": 41
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_rpg",
@@ -6082,7 +6082,7 @@
           "line": 40
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_satchel",
@@ -6095,7 +6095,7 @@
           "line": 188
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_saw",
@@ -6108,14 +6108,14 @@
           "line": 110
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_shockrifle",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_shotgun",
@@ -6128,7 +6128,7 @@
           "line": 43
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_snark",
@@ -6141,7 +6141,7 @@
           "line": 411
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_sniperrifle",
@@ -6154,14 +6154,14 @@
           "line": 42
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_sporelauncher",
       "linux_export": true,
       "windows_export": true,
       "local": [],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_tripmine",
@@ -6174,7 +6174,7 @@
           "line": 373
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_uzi",
@@ -6187,7 +6187,7 @@
           "line": 58
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weapon_uziakimbo",
@@ -6200,7 +6200,7 @@
           "line": 59
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "weaponbox",
@@ -6213,7 +6213,7 @@
           "line": 1514
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "world_items",
@@ -6226,7 +6226,7 @@
           "line": 86
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "worldspawn",
@@ -6239,7 +6239,7 @@
           "line": 448
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "xen_hair",
@@ -6252,7 +6252,7 @@
           "line": 176
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "xen_hull",
@@ -6265,7 +6265,7 @@
           "line": 463
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "xen_plantlight",
@@ -6278,7 +6278,7 @@
           "line": 78
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "xen_spore_large",
@@ -6291,7 +6291,7 @@
           "line": 462
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "xen_spore_medium",
@@ -6304,7 +6304,7 @@
           "line": 461
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "xen_spore_small",
@@ -6317,7 +6317,7 @@
           "line": 460
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "xen_tree",
@@ -6330,7 +6330,7 @@
           "line": 265
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     },
     {
       "name": "xen_ttrigger",
@@ -6343,7 +6343,7 @@
           "line": 217
         }
       ],
-      "status": "incelenmedi"
+      "status": "not reviewed"
     }
   ],
   "cvar_samples": [
@@ -6352,7 +6352,7 @@
       "name": "mp_respawndelay",
       "default": "6",
       "flags": 288,
-      "status": "araştırılıyor"
+      "status": "under investigation"
     }
   ],
   "player_entrypoints": {
@@ -6368,7 +6368,7 @@
     "countdown_plural": "Respawn allowed in %d seconds",
     "ready_message": "You can respawn now!",
     "last_death_property": "float m_flTimeOfLastDeath",
-    "status": "kısmi uygulandı; revive/observer politikası açık"
+    "status": "partially implemented; revival/observer policy pending"
   },
   "rules_entrypoints": {
     "windows_vtable": "0x1042a9d0",
@@ -6408,7 +6408,7 @@
       "Touch": "0x101c4a00",
       "Use": "0x101c4a40"
     },
-    "status": "equipmode=0 kısmi uygulandı; inventory modu açık",
+    "status": "equipmode=0 partially implemented; inventory mode pending",
     "spawn_default_gate": {
       "medkit_disable_cvar": "mp_nomedkit",
       "medkit_classname": "weapon_medkit",
@@ -7689,7 +7689,7 @@
         "KeyValue": "0x101c2fe0",
         "Use": "0x101c2f70"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     },
     {
       "entity": "game_end",
@@ -7700,7 +7700,7 @@
         "KeyValue": "0x101c2d70",
         "Use": "0x101c30e0"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     },
     {
       "entity": "game_text",
@@ -7711,7 +7711,7 @@
         "KeyValue": "0x101c3390",
         "Use": "0x101c31a0"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     },
     {
       "entity": "game_team_master",
@@ -7722,7 +7722,7 @@
         "KeyValue": "0x101c3890",
         "Use": "0x101c3990"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     },
     {
       "entity": "game_team_set",
@@ -7733,7 +7733,7 @@
         "KeyValue": "0x101c2d70",
         "Use": "0x101c3be0"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     },
     {
       "entity": "game_zone_player",
@@ -7744,7 +7744,7 @@
         "KeyValue": "0x101c3ce0",
         "Use": "0x101c3e40"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     },
     {
       "entity": "game_player_hurt",
@@ -7755,7 +7755,7 @@
         "KeyValue": "0x101c2d70",
         "Use": "0x101c40d0"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     },
     {
       "entity": "game_counter",
@@ -7766,7 +7766,7 @@
         "KeyValue": "0x101c2d70",
         "Use": "0x101c4670"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     },
     {
       "entity": "game_counter_set",
@@ -7777,7 +7777,7 @@
         "KeyValue": "0x101c2d70",
         "Use": "0x101c4800"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     },
     {
       "entity": "game_player_team",
@@ -7788,7 +7788,7 @@
         "KeyValue": "0x101c2d70",
         "Use": "0x101c5170"
       },
-      "status": "sözleşme doğrulandı; temel runtime altkümesi"
+      "status": "contract verified; basic runtime subset"
     }
   ],
   "world_contract": {

@@ -1,69 +1,75 @@
-# Arcade: FL_FLY hareket sözleşmesi
+# Arcade: FL_FLY movement contract
 
-## Kanıt
+## Evidence
 
-`arcade/maps/arcade.bsp` entity lump'ı: Pong, Tron, Snake ve Pac-Man
-kontrol zincirleri `trigger_changevalue` ile oyuncunun `flags` alanını 1
-yapar; çıkışta 8'e döndürür. Yönler ve çıkış `trigger_condition` üzerinden
-`button` bitleriyle okunur (8/16/512/1024/8192). Map adıyla özel durum yoktur.
+The entity lump in `arcade/maps/arcade.bsp`: Pong, Tron, Snake and Pac-Man
+control chains set the player's `flags` field to 1 through
+`trigger_changevalue`, restoring it to 8 on exit. Directions and exit input
+are read through `trigger_condition` using `button` bits
+(8/16/512/1024/8192). There are no map-name-specific cases.
 
 `steam-refs/sven/client.dll` SHA-256:
 `f40e74b7a703d193188d628066660ff0ac4be2b09613ae4b7f8d2c671991e7d6`.
-Windows hareket rutini `0x100a3850`, `0x100a3866`'da pmove flags+0xb8
-üzerindeki bit 1'i sınar. FL_FLY dalı su kontrolü, merdiven dışı jump,
-basevelocity ekleme, FlyMove ve basevelocity çıkarma yapıp döner;
-normal WALK ivmelenmesi/yerçekimi uygulanmaz. Linux karşılığı
-`client.so:0x0016f42c`, bit testi `0x0016f43b`, dal `0x0016f4e2`.
+The Windows movement routine at `0x100a3850` tests bit 1 in pmove flags+0xb8
+at `0x100a3866`. The FL_FLY branch performs water checks, non-ladder jump
+handling, basevelocity addition, FlyMove and basevelocity subtraction, then
+returns; normal WALK acceleration/gravity is not applied. The Linux equivalent
+is `client.so:0x0016f42c`, with the bit test at `0x0016f43b` and branch at
+`0x0016f4e2`.
 Linux client SHA-256:
 `50580344e1c59b3c77e8e4e52ed9f185fcec7da2da936873ec122f12c735a022`.
-Bu, string tahmini değil iki binary'deki hareket dalının statik doğrulamasıdır.
+This is static verification of the movement branch in both binaries, not an
+inference based on strings.
 
-## Uygulama ve sınır
+## Implementation and limits
 
-Ortak pmove WALK dalına eksik FL_FLY yolu eklendi; mevcut FLY yoluyla
-aynı yardımcı paylaşılır. Movetype WALK olarak kalır. Ağdaki usercmd veya
-button alanı silinmez; arcade kontrolleri sunucuya gitmeye devam eder.
-Flags temizlendiğinde normal yürüme aynı çağrıda geri gelir. Snapshot
-veya harita tarayan bir heuristic, prediction hatası susturma yoktur.
-Ortak kaynak hem client hem yerel server build'ini etkiler; sunucu entity
-rewrite'ı değiştirilmedi.
+The missing FL_FLY path was added to the shared pmove WALK branch, using the
+same helper as the existing FLY path. Movetype remains WALK. Network usercmd
+and button fields are not cleared; arcade input continues to reach the server.
+Clearing the flags restores normal walking in the same call. There is no
+snapshot/map-scanning heuristic or prediction-error suppression.
+The shared source affects both client and local server builds; the server
+entity rewrite was not changed.
 
-## Doğrulama
+## Validation
 
-`scripts/tests/test_sven_arcade_prediction.py`: gerçek yardımcı ve hareket
-dispatch dilimi ASan/UBSan ile çalıştırılır; yön/reload bitleri, 200 komut
-boyunca sıfır hızda sabit konum, çıkış, basevelocity, jump/ladder ve FLY
-regresyonu sınanır. Bu test tam çarpışma/su simülasyonu değildir.
-Canlı arcade testi ayrıca gereklidir: kabine gir, yönleri kullan, R ile çık;
-oyun kontrolü sürerken oyuncu yerinde kalmalı ve çıkışta yürüyebilmelidir.
-Bu çalışma sırasında engine.log mevcut değildi.
-108 otomatik test (69.798 saniye), hedefli ASan/UBSan testi ve Termux ARM64 Waf client/server derlemeleri geçti;
-ARMv7/iOS derlemesi ve canlı harita karşılaştırması yapılmadı.
+`scripts/tests/test_sven_arcade_prediction.py` runs the actual helper and
+movement-dispatch slice under ASan/UBSan, testing direction/reload bits,
+stationary position at zero velocity over 200 commands, exit, basevelocity,
+jump/ladder behavior and FLY regressions. This is not a full collision/water
+simulation.
+A live arcade test is also required: enter a cabinet, use directional controls,
+then exit with R; the player should remain stationary while controlling the
+game and be able to walk after exiting. No engine.log was available during
+this work.
+108 automated tests (69.798 seconds), the targeted ASan/UBSan test and Termux
+ARM64 Waf client/server builds passed; ARMv7/iOS builds and live-map comparison
+were not performed.
 
-## Mobil dört yönlü joystick
+## Mobile four-direction joystick
 
-`_move` zaten `Touch_GetMove` → move event → `IN_ToggleButtons` üzerinden
-yön bitleri üretir. Eski eşikler ileri/geri için 0.7, sağ/sol için 0.9'dur;
-iki eksen aynı anda etkinleşebilir. Atari kontrolünde küçük kaydırma veya
-parmak sapması için bunlar uygun değildir.
+`_move` already generates direction bits through `Touch_GetMove` → move event →
+`IN_ToggleButtons`. The old thresholds are 0.7 for forward/backward and 0.9 for
+right/left; both axes can activate together. These are unsuitable for small
+swipes or finger drift during arcade control.
 
-Ortak Android/iOS touch katmanında yalnız aktif Sven oyununda, geçerli
-snapshot'taki canlı/observer olmayan WALK + FL_FLY oyuncusu için touch
-vektörü dört yöne dönüştürülür. 0.2 merkez ölü bölgesi vardır; baskın
-eksen seçilir ve diğer eksen sıfırlanır. Eksen değiştirmek için diğer
-eksenin mevcut eksenden yüzde 25 güçlü olması gerekir; bu histerezis
-çapraz sınırındaki küçük titremeleri engeller. Çıktı 0 veya ±1 olduğundan
-mevcut client yön eşiklerini geçer. Bu eşikler kullanıcı arayüzü tercihidir,
-orijinal Sven binary'sinden çıkarılmış touch davranışı değildir.
+In the shared Android/iOS touch layer, the touch vector is converted to four
+directions only during an active Sven game when the current snapshot identifies
+a living, non-observer WALK + FL_FLY player. There is a 0.2 center dead zone;
+the dominant axis is selected and the other is zeroed. Switching axes requires
+the other axis to be 25% stronger than the current axis; this hysteresis
+prevents jitter around diagonal boundaries. Output is 0 or ±1, exceeding the
+existing client direction thresholds. These thresholds are UI choices, not
+touch behavior recovered from the original Sven binary.
 
-Normal hareket, observer/noclip ve bakış vektörü değiştirilmez; mouse,
-klavye veya fiziksel joystick eksenlerine filtre uygulanmaz. Parmak
-bırakma, merkez, touch reset, menü/edit ve atari modundan çıkış eksen
-kilidini sıfırlar. Harita adı veya silah eşlemesi kullanılmaz.
+Normal movement, observer/noclip and look vectors are unchanged; mouse,
+keyboard and physical joystick axes are not filtered. Finger release, centering,
+touch reset, menu/edit mode and leaving arcade mode clear the axis lock.
+No map-name or weapon mappings are used.
 
-Gerçek `Touch_GetMove`, yardımcı ve HLSDK `IN_ToggleButtons` gövdeleriyle
-ASan/UBSan testi geçti: dört yön, çapraz titreme, yön değiştirme, merkez,
-NaN/Inf, menü/edit/devre dışı touch ve normal analog hareket. Önceki
-prediction testiyle toplam 2 hedefli test geçti. `in_touch.c` dosyasının
-tamamı Termux clang GNU11 syntax kontrolünden geçti; tam Android/iOS APK/IPA
-derlemesi ve cihaz testi bu ek dilimde yapılmadı.
+ASan/UBSan tests using the actual `Touch_GetMove`, helper and HLSDK
+`IN_ToggleButtons` bodies passed: four directions, diagonal jitter, direction
+changes, centering, NaN/Inf, menu/edit/disabled touch and normal analog movement.
+Together with the earlier prediction test, two targeted tests passed. The entire
+`in_touch.c` file passed a Termux clang GNU11 syntax check; a full Android/iOS
+APK/IPA build and device test were not performed for this additional slice.

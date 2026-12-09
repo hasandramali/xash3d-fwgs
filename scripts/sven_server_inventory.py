@@ -141,7 +141,7 @@ def inventory(reference, source):
             "linux_export": name in names["server.so"],
             "windows_export": name in names["server.dll"],
             "local": local.get(name, []),
-            "status": "incelenmedi",
+            "status": "not reviewed",
         })
     header = (source / "engine/eiface.h").read_text()
     fields = header[header.index("(*pfnGameInit)"):header.index("} DLL_FUNCTIONS;")]
@@ -161,7 +161,7 @@ def inventory(reference, source):
         "name": images["server.dll"].text(name),
         "default": images["server.dll"].text(default),
         "flags": flags,
-        "status": "araştırılıyor",
+        "status": "under investigation",
     }]
     result["player_entrypoints"] = {
         "windows_vtable": "0x103faef0",
@@ -176,7 +176,7 @@ def inventory(reference, source):
         "countdown_plural": images["server.dll"].text(0x1043357c),
         "ready_message": images["server.dll"].text(0x104336c4),
         "last_death_property": images["server.dll"].text(0x1047dddc),
-        "status": "kısmi uygulandı; revive/observer politikası açık",
+        "status": "partially implemented; revival/observer policy pending",
     }
     result["rules_entrypoints"] = {
         "windows_vtable": "0x1042a9d0",
@@ -207,7 +207,7 @@ def inventory(reference, source):
             name: f"0x{struct.unpack('<I', images['server.dll'].read(0x10428a20 + offset, 4))[0]:08x}"
             for name, offset in (("KeyValue", 0x10), ("Touch", 0x100), ("Use", 0x104))
         },
-        "status": "equipmode=0 kısmi uygulandı; inventory modu açık",
+        "status": "equipmode=0 partially implemented; inventory mode pending",
         "spawn_default_gate": {
             "medkit_disable_cvar": images["server.dll"].text(0x103f93c0),
             "medkit_classname": images["server.dll"].text(0x103f9314),
@@ -814,7 +814,7 @@ def inventory(reference, source):
                 method: f"0x{struct.unpack('<I', images['server.dll'].read(table + offset, 4))[0]:08x}"
                 for method, offset in (("Spawn", 4), ("KeyValue", 0x10), ("Use", 0x104))
             },
-            "status": "sözleşme doğrulandı; temel runtime altkümesi",
+            "status": "contract verified; basic runtime subset",
         }
         for name, table in (("game_score", 0x10427714), ("game_end", 0x104278bc),
                             ("game_text", 0x10427a5c), ("game_team_master", 0x10427cbc),

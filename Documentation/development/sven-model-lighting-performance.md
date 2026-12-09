@@ -1,61 +1,63 @@
-# Kalabalık modeller ve gib aydınlatması: davranışı koruyan CPU azaltımı
+# Crowded models and gib lighting: behavior-preserving CPU reductions
 
-## Kapsam — 2026-12-07
+## Scope — 2026-12-07
 
-Kullanıcı, çok sayıda gib veya 18–20 oyuncu aynı görüşteyken FPS düşüşü
-bildirdi. Bu çalışma, profille belirlenmiş tek bir darboğaz veya bütün
-düşüşlerin çözümü iddiası değildir. Mevcut model çizim yolundaki kanıtlanabilir
-tekrarları azaltır; orijinal Sven binary'sine eşit/üstün FPS iddiası yoktur.
+The user reported FPS drops when many gibs or 18–20 players are visible at once.
+This work does not claim a single profiled bottleneck or a solution to every
+drop. It reduces demonstrable repetition in the existing model rendering path;
+it does not claim FPS equal to or better than the original Sven binary.
 
-## Uygulama
+## Implementation
 
-- `ref/common/ref_light.c`: modelin dinamik aydınlatmasında sıfır/negatif
-  yarıçaplı ışıklar atlanır. Pozitif ışıklarda aynı mesafe karesi hesaplanır;
-  yarıçap karesinden büyükse karekök hesaplanmaz. Eşitlikte eski hesaplama
-  korunur; özellikle küçük kayan nokta değerlerinde sınır davranışı değişmez.
-  Katkı sağlayan ışığın renk, yön, şiddet ve sıralaması aynıdır.
-- `r_dynamic 0` durumunda boş ışık listesi taraması yapılmaz. Bu optimizasyonun
-  açık dinamik ışıkları kapatma veya güncelleme hızını düşürme etkisi yoktur.
-- `ref/gl/gl_studio.c`: seçilmiş entity light yokken her vertex için boş
-  `R_LightStrength` hazırlığı yapılmaz; klasik ve ağırlıklı kemik yolları
-  korunur. Entity light bulunduğunda eski yol aynen çalışır.
-- Aynı durumda üç kanallı renk dönüşümü triangle strip'in her köşesinde değil,
-  normal başına bir kez yapılır. Alpha, mesh'in güncel `tr.blend` değerinden
-  yine her köşede üretilir. Renk tablosu her submodel çiziminde mevcut ışık
-  değerlerinden yeniden doldurulur; entity/harita/kareler arasında eski renk
-  kullanılmaz. Tam kapasitede sabit ek maliyet `16384 * 3 = 49152` byte;
-  entity başına allocation veya büyüyen cache yoktur.
+- `ref/common/ref_light.c`: model dynamic lighting skips lights with zero or
+  negative radii. For positive radii, the same squared distance is calculated;
+  if it exceeds the squared radius, no square root is needed. Equality retains
+  the old calculation, preserving boundary behavior, particularly for very
+  small floating-point values. Contributing lights retain their color,
+  direction, intensity and ordering.
+- With `r_dynamic 0`, the inactive light list is not scanned. This optimization
+  neither disables active dynamic lights nor lowers their update rate.
+- `ref/gl/gl_studio.c`: when no entity lights are selected, empty
+  `R_LightStrength` preparation is skipped for each vertex. Both classic and
+  weighted-bone paths are preserved. With entity lights present, the existing
+  path remains unchanged.
+- In the same case, three-channel color conversion occurs once per normal
+  rather than at every triangle-strip corner. Alpha is still generated at each
+  corner from the mesh's current `tr.blend`. The color table is rebuilt from
+  current lighting values for every submodel draw; stale colors are not reused
+  across entities, maps or frames. Fixed additional storage at full capacity
+  is `16384 * 3 = 49152` bytes; there is no per-entity allocation or growing cache.
 
-Gib sayısı, ömrü, fiziği, NPC/oyuncu animasyonları, poligon/texture kalitesi,
-`gl_picmip`, dinamik ışıkların görünümü ve mevcut lightmap güncellemeleri
-değiştirilmedi. Yeni konsol ayarı veya periyodik kare atlama eklenmedi.
+Gib count, lifetime and physics; NPC/player animations; polygon/texture quality;
+`gl_picmip`; dynamic light appearance; and existing lightmap updates are
+unchanged. No console setting or periodic frame skipping was added.
 
-## Doğrulama
+## Validation
 
-`scripts/tests/test_sven_model_lighting.py`, gerçek model aydınlatma
-fonksiyonunu ve gerçek studio renk fonksiyonlarını kaynak dosyalarından
-çıkarıp ASan/UBSan altında eski hesapla karşılaştırır:
+`scripts/tests/test_sven_model_lighting.py` extracts the actual model lighting
+and studio color functions from their source files and compares them with the
+previous calculation under ASan/UBSan:
 
-- 12000 rastgele entity/ışık sahnesi; sky, ters ışık, light multiplier,
-  alias/studio, negatif/sıfır yarıçap ve dinamik ışık kapalı durumları.
-- Küçük/subnormal değerlerden büyük harita mesafelerine kadar yarıçap
-  sınırının iki yanında kayan nokta komşuları; renk, integer ambient/shade,
-  ışık yönü, statik örnek çıktıları ve floor color eşitliği.
-- Tekrarlanan vertex/normal çiftleri, farklı alpha, ters viewmodel ve
-  0–4 entity light arasında geçişte byte düzeyinde renk eşitliği.
-- Kayan nokta contraction kapalı derlemede bit eşitliği; açık derlemede
-  derleyicinin FMA yuvarlama farkları için normalize float renkte `1e-6`,
-  ışık yönünde `1e-5` tolerans. Integer ambient/shade ve vertex RGBA karşılaştırmaları
-  iki derlemede de tam eşitlik gerektirir.
-- 32 canlı ama menzil dışı ışık içeren örnekte toplam karekök sayısı
-  34'ten 2'ye iner; statik BSP ışık örneklerinin sayısı değişmez.
+- 12000 randomized entity/light scenes: sky, inverse lighting, light multiplier,
+  alias/studio, negative/zero radius and disabled dynamic lighting.
+- Floating-point neighbors on both sides of radius boundaries, ranging from
+  tiny/subnormal values to large map distances; matching color, integer
+  ambient/shade, lighting direction, static sample output and floor color.
+- Byte-identical colors for repeated vertex/normal pairs, different alpha,
+  flipped viewmodels and transitions between 0–4 entity lights.
+- Bit equality with floating-point contraction disabled; with contraction
+  enabled, tolerances of `1e-6` for normalized floating-point color and `1e-5`
+  for light direction account for compiler FMA rounding differences.
+  Integer ambient/shade and vertex RGBA must match exactly in both builds.
+- In a scene with 32 live but out-of-range lights, total square roots decrease
+  from 34 to 2; the number of static BSP light samples is unchanged.
 
-Tüm `test_sven_*.py` regresyonları geçti: 208 test, 142.479 saniye.
-Gerçek iki renderer C biriminin yerel syntax denetimi geçti. Bu testler
-Android/iOS APK/IPA derlemesi, GPU ölçümü veya cihazda kalabalık sunucu testi
-yerine geçmez. ARMv7'ye özgü assembly/SIMD, hizasız erişim veya referans binary
-offseti eklenmedi; bu ortamda ARMv7 cihaz testi yapılmadı.
+All `test_sven_*.py` regressions passed: 208 tests in 142.479 seconds.
+Both actual renderer C translation units passed local syntax checks. These tests
+do not replace Android/iOS APK/IPA builds, GPU measurements or crowded-server
+device testing. No ARMv7-specific assembly/SIMD, unaligned access or reference
+binary offsets were added; ARMv7 device testing was not performed here.
 
-Statik BSP ışık örnekleme, kemik hesapları ve gerçek model çizim çağrıları
-halen vardır. Kalan yük bunlardan veya GPU/harita geometrisinden geliyorsa
-bu değişiklik tek başına bütün FPS düşüşlerini ortadan kaldırmaz.
+Static BSP light sampling, bone calculations and actual model draw calls remain.
+If the remaining load comes from those operations or GPU/map geometry, this
+change alone will not eliminate every FPS drop.
