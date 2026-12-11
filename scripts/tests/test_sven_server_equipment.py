@@ -51,10 +51,14 @@ class Equipment(unittest.TestCase):
         source = (SOURCE / "dlls/sven_mapconfig.cpp").read_text()
         initialize = function(source, "void CSvenMapConfig::Initialize(")
         self.assertLess(initialize.index('"default_map_settings.cfg"'), initialize.index("LoadMap( mapName )"))
-        self.assertLess(initialize.index("LoadMap( mapName )"), initialize.index('"skillcfgfile"'))
-        self.assertLess(initialize.index('"skillcfgfile"'), initialize.index('"_skl.cfg"'))
+        self.assertLess(initialize.index("LoadMap( mapName )"), initialize.index("InitializeSkillSettings( mapName )"))
+        skills = function(source, "void CSvenMapConfig::InitializeSkillSettings(")
+        self.assertLess(skills.index('"skillcfgfile"'), skills.index('"_skl.cfg"'))
         rules = function((SOURCE / "dlls/multiplay_gamerules.cpp").read_text(), "CHalfLifeMultiplay::CHalfLifeMultiplay(")
         self.assertLess(rules.index("m_MapConfig.Initialize"), rules.index("RefreshSkillData()"))
+        singleplayer = function((SOURCE / "dlls/singleplay_gamerules.cpp").read_text(),
+                                "CHalfLifeRules::CHalfLifeRules(")
+        self.assertLess(singleplayer.index("InitializeSkillSettings"), singleplayer.index("RefreshSkillData()"))
         game = (SOURCE / "dlls/game.cpp").read_text()
         self.assertIn('"skillcfgfile", "skill.cfg", FCVAR_SERVER | FCVAR_UNLOGGED', game)
         self.assertIn("CVAR_REGISTER( &skillcfgfile )", game)
@@ -411,16 +415,17 @@ int main(int argc,char **argv) {
     if(!strcmp(argv[1],"settings")) {
         for(const char *name: {"sv_allowdownload","sv_send_resources","mp_flashlight","sv_gravity",
                 "sv_maxspeed","mp_respawndelay","mp_timelimit","skill","r_fullbright",
-                "sk_agrunt_health1","sk_agrunt_health2","sk_agrunt_health3","sk_direct","sk_direct12"})
+                "sk_agrunt_health1","sk_agrunt_health2","sk_agrunt_health3","sk_direct","sk_direct12",
+                "sk_healthkit1","sk_healthkit2"})
             cvars[name].value=17;
         cvars["skillcfgfile"].text="skills/global.cfg";
         files["default_map_settings.cfg"]="mp_flashlight 1\nsv_gravity 400\nweapon_default\nstarthealth 900\n";
         files["maps/fixture.cfg"]="MP_FLASHLIGHT 0\nsv_gravity 90000\nsv_maxspeed 256\nmp_respawndelay 6\n"
                 "mp_timelimit 10\nr_fullbright 1\nexec quit\nsv_maxspeed \"128;quit\"\nweapon_config\n";
         files["skills/global.cfg"]="sk_agrunt_health1 111\nsk_agrunt_health2 222\nsk_agrunt_health3 333\n"
-                "sk_direct 1.25\nsk_direct122 12.5\n";
+                "sk_direct 1.25\nsk_direct122 12.5\nsk_healthkit 25\n";
         files["maps/fixture_skl.cfg"]="sk_agrunt_health 444.5\nsk_direct nan\nsk_direct inf\n"
-                "sk_direct 1e500\nsk_direct \"7;quit\"\nmp_flashlight 1\nweapon_wrong\n";
+                "sk_direct 1e500\nsk_direct \"7;quit\"\nmp_flashlight 1\nweapon_wrong\nsk_healthkit 40\n";
         CSvenMapConfig config; config.Initialize("fixture");
         assert(cvars["mp_flashlight"].value==0 && cvars["sv_gravity"].value==32767);
         assert(cvars["sv_maxspeed"].value==256 && cvars["mp_respawndelay"].value==6 && cvars["mp_timelimit"].value==10);
@@ -431,6 +436,14 @@ int main(int argc,char **argv) {
         assert(writes[0]=="sv_allowdownload" && writes[1]=="sv_send_resources");
         CBasePlayer player; config.Apply(&player);
         assert(player.items==std::vector<std::string>({"weapon_config"}) && player.pev->health==100);
+        cvars["skill"].value=1; cvars["sk_healthkit2"].value=0;
+        cvars["mp_flashlight"].value=99; writes.clear();
+        CSvenMapConfig::InitializeSkillSettings("fixture");
+        assert(cvars["skill"].value==2 && cvars["sk_healthkit2"].value==40);
+        assert(cvars["sk_healthkit1"].value==17 && cvars["mp_flashlight"].value==99);
+        assert(std::find(writes.begin(),writes.end(),"mp_flashlight")==writes.end());
+        CBasePlayer retained; config.Apply(&retained);
+        assert(retained.items==std::vector<std::string>({"weapon_config"}));
         files["maps/fixture.cfg"]="sv_gravity -50\nmp_timelimit 6.5\nmp_respawndelay 2147483648\n";
         config.Initialize("fixture");
         assert(cvars["sv_gravity"].value==1 && cvars["mp_timelimit"].value==10 && cvars["mp_respawndelay"].value==6);

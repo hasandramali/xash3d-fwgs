@@ -4,7 +4,118 @@ Historical per-slice run logs have been condensed. Tests and their fixtures
 remain the executable record; the snapshot retains pinned static evidence.
 Passing a build or extracted-method test is not a live compatibility result.
 
+## F128 — staged shockrifle postframe, idle and depletion
+
+`test_sven_server_shock_idle_native.py` executes both original idle bodies
+over 72 scenarios (two binaries, two beam states, three deadlines, six random
+samples), with stop/decay/RNG/animation boundaries controlled. It checks the
+0.75 threshold, animation 0/+3.75 versus 4/+2.5, deadline equality, and
+stop-before-decay ordering. A separate static assertion resolves underwater
+primary's indirect call through each actual weapon vtable to SecondaryAttack.
+Existing paired postframe/depletion native tests remain independent oracles;
+this is not a full native physics/damage integration test.
+
+The actual portable class fixture runs with ASan/UBSan and real EHANDLE/
+entity-validity methods. Added cases cover the charge/primed matrix, exact
+float-bit message payloads, sticky priming, no duplicate explosion/grant,
+idle/decay deadlines, replacement ID preservation, dead/inactive/invalid-ammo
+guards, and weapon/owner deletion at gun/message/damage/radius/switch/detach/
+spark boundaries. A map-generation change actually frees the old weapon's
+edict before returning from gun-position lookup. Save fields now include the
+depletion latch; real engine time/handle serialization is not covered.
+
+The class remains unregistered while firing/drop/prediction is unfinished.
+No live ARMv7, Android/iOS device or complete shockrifle gameplay result is
+claimed. The stable client and GitLab copy are unchanged.
+
+Final complete run: **241 tests pass in 229.091 seconds**. The final focused
+actual-class sanitizer group passes two tests in 5.818 seconds; paired idle/
+dispatch passes two in 0.228 seconds. ARM64 server Waf linking passes in
+3.723 seconds. These are local test/build results, not live gameplay parity.
+
+## F124–F125 — checked new-weapon grants and staged roach Use
+
+`test_sven_server_weapon_grant.py` checks both lifecycle reset registrations
+and compiles the actual new grant implementation with the actual EHANDLE and
+entity-validity methods under ASan/UBSan. Factory/Spawn/Touch/removal remain
+controlled boundaries. Scenarios cover successful attachment, existing and
+unregistered weapons, invalid metadata/dead/numeric input, factory/spawn
+failure, rejected touch cleanup, renamed gifts, owner deletion at each
+boundary, serial/private replacement, foreign or incomplete attachment,
+cyclic lists, same-player reentry, eight nested distinct-player transactions
+and subsequent slot reuse. Three map-unload scenarios actually free the gift
+and its edict before returning from factory, Spawn or Touch.
+
+The additional `test_sven_server_shockroach_native.py` tail test executes six
+post-touch ownership states in each pinned original. It does not stand in
+for full native factory, spawn, touch, cleanup or end-to-end roach pickup.
+The staged helper is not used by legacy GiveNamedItem, so existing duplicate
+ammo pickup and weapon equip behavior must remain unchanged.
+
+F125 extends the actual roach sanitizer fixture with player/dead/grounded and
+exclusive-hold gates, failed/retried/successful grant, invalid active entry,
+reentry, user/roach deletion, handler installation after base initialization
+and real old-map edict deallocation. The grant remains a controlled boundary
+in that fixture and is tested separately with the actual grant implementation.
+Paired property-registration checks name the byte read by both native queries;
+the actual portable server-only field and save declaration are also checked.
+
+Final complete run: **234 tests pass in 187.128 seconds**, including the
+reproducible reference inventory. ARM64 server rebuild after the shared
+server-only field change passed in 43.013 seconds, the final incremental
+server link in 1.187 seconds, and the client rebuild/link in 15.882 seconds.
+The initial F124 full run exposed a missing lifecycle-boundary declaration
+in the multidamage fixture; the new reset is now explicitly mocked there.
+The final clean run includes that corrected fixture. No Android APK/iOS or
+ARMv7 device test, real save/load or original-server gameplay comparison
+was performed in this slice. These results do not complete the shockrifle.
+
+## F126 — shockroach persistence and schedule dispatch
+
+The focused roach group passes 13 tests: paired-native normal behavior,
+Use/property/grant-tail/detonation/schedule checks, new landing and
+ChangeSchedule executions, server-only virtual declaration and the actual
+portable class under ASan/UBSan. New fixture cases cover deadline rebasing,
+primed and exploded state round trips, cleared pickup latch, base/field
+serialization failures, invalid restored time, deletion during each save
+boundary, and deletion during either ambient RNG callback.
+
+The grant fixture also executes the actual PickupUse together with the actual
+checked grant, not just a mocked grant result. Its weapon factory/Spawn/Touch
+are test doubles; this is an integration test for ownership/lifetime decisions,
+not evidence that a complete local shockrifle exists or fires correctly.
+ARM64 server/client builds pass. Real engine save/load, ARMv7/iOS and live
+gameplay/physics remain untested; the unregistered factory is not counted as
+completed playable content.
+
+Final F126 run: **237 tests pass in 192.074 seconds**, with the inventory
+snapshot reproduced exactly. Focused roach tests pass 13 checks; the grant
+group passes three tests including combined pickup/grant scenarios. ARM64
+server build/link passed in 55.527 seconds and client build/link in 15.161
+seconds. Root and SDK diff whitespace checks pass. No device/live test was
+performed and no resvenclient synchronization was requested or performed.
+
 ## Automated checks
+
+F127 adds `test_sven_server_shock_weapon.py`. Two tests check runtime message
+registrations and the absence of an incomplete factory, then compile the
+actual staged class with actual EHANDLE/validity code under ASan/UBSan.
+Coverage includes metadata, world resources, custom model, armor clamp,
+32 reserve/cost combinations and 30 decay/deadline combinations, strict time
+gates, empty/nonempty deploy, holster/off payloads, muzzle cleanup, field
+round trips, invalid restored time, owner/ammo index/failed-add handling,
+and weapon destruction during add/sound/remove/message/save/restore/precache.
+Map-reset scenarios actually free the edict memory. Engine, player base,
+serializer and effect-removal boundaries are controlled, not complete native
+world or gameplay tests. Neither attacks nor a playable factory are tested
+or claimed. Existing native charge/world/holster tests supply independent
+reference coverage for the implemented subset.
+
+Final F127 verification: **239 tests pass in 174.464 seconds**, including exact
+inventory reproduction. The two new class tests pass independently. ARM64
+server build/link passes (initial 3.873 seconds, final incremental 1.286
+seconds); root and SDK whitespace checks pass. No client code was changed,
+and no APK/iOS or live gameplay/save-load comparison was performed.
 
 ```sh
 python scripts/tests/test_sven_server_foundations.py -v
@@ -16,6 +127,36 @@ The foundations test checks callback/message metadata, reproduces the inventory
 when reference binaries/tools are available and exercises actual ammo writers.
 Other suites extract actual local methods or emulate original i386 function
 bodies with controlled engine boundaries. Refer to each fixture for its scope.
+
+F117 adds `test_sven_local_inventory.py`: the actual HUD source-selection
+helper, transition reset and ownership loop are compiled with ASan/UBSan.
+It covers local `cl_lw 0/1`, native Sven ownership, returning to the same
+legacy bitmask and losing one weapon. This verifies ownership routing, not
+an on-device end-to-end weapon switch. The equipment suite exercises the
+shared skill-only loader with global/map precedence, skill-2 translation and
+no server-setting/loadout mutation; the armor suite rejects zero/nonfinite
+healthkit amounts without sounds, pickup messages or healing.
+
+Live follow-up: open the same local map with real Sven skill.cfg installed,
+check nonzero skill data, damage/heal with item_healthkit, then compare slot,
+next/previous and classname selection under `cl_lw 0/1`. Also reconnect to an
+original remote server to check that native weapon-data ownership is retained.
+
+F117 verification: 15 targeted regressions passed in 11.724 seconds, and all
+210 regressions passed in 166.510 seconds. Separate ARM64 server and client
+Waf builds passed. These are host/fixture results, not device gameplay tests.
+
+December 10 optional badge follow-up: the broader suite passed 214 tests in
+184.145 seconds. Four focused badge tests cover the original client envelope
+reader/key-format boundaries, the real bundled crypto decoder against OpenSSL,
+matching engine/SDK API headers, and actual client-source lifecycle/failure
+handling under ASan/UBSan. Additional hostname coverage uses all 127 bytes of
+the original 128-byte buffer and preserves signon metadata across InitHUD.
+ARM64 client Waf linking and VGUI source syntax checks passed; the engine's
+native-object registration passed syntax checking with existing warnings.
+No APK/iOS device build, live original crypto session or sbmesh donor-roster
+comparison has been performed. Optional badge failure must remain cosmetic:
+do not turn decryption failures into Host_Error, retries or disconnects.
 
 | Area | Coverage |
 | --- | --- |
@@ -111,4 +252,134 @@ Original-engine gameplay comparison, ARMv7/iOS builds/device tests and full
 save/load/AI/script behavior remain open. No original binary was executed as
 a complete game server in this environment. Native-body emulation is independent
 evidence, but does not replace those tests.
+
+## F120 addendum — world contract and four-slot muzzle lifecycle
+
+`test_sven_server_shock_world_native.py` executes both original world-spawn
+and conversion functions under Unicorn. It checks factory export thunks and
+vtable entries, model mapping, default charge/ID, six finite recharge settings,
+internal bucket 4 versus HUD slot 9, ObjectCaps 8, roach pre-spawn state,
+direction scaling, activity selection and primed/failed-allocation branches.
+Factory/AI/physics/message boundaries are controlled, not complete gameplay.
+
+The existing ASan/UBSan fixture now exercises actual four-slot helpers with
+real EHANDLE methods. Cases include intact slots, all four stale-handle modes,
+total/partial creation failure and retry, owner/weapon loss during creation,
+callback conflict, recursive creation, reentrant repopulation during removal,
+duplicate references and destruction of heap-resident member arrays. A level
+reset case frees both the weapon and sprites inside the creation callback;
+the helper must not wrap or dereference the stale result afterwards.
+
+The shock-family group passed 30 tests in 18.625 seconds. The final ARM64
+server Waf target linked in 1.428 seconds. The final complete regression run
+passed all 221 tests in 161.249 seconds, including inventory reproducibility.
+Full weapon/NPC gameplay, original
+engine comparison, save/load, ARMv7 and iOS device tests remain unperformed.
+This slice does not establish a working registered shockrifle weapon.
+
+## F119 addendum — bounded low-charge spark helper
+
+Run the shock-family group with
+`python -m unittest discover -s scripts/tests -p 'test_sven_server_shock*.py' -q`.
+The focused group passed 28 tests in 13.029 seconds. The helper fixture uses
+the actual area/muzzle/spark implementation, real EHANDLE methods and valid
+entity checks, the SDK beam enum/flags, and the actual temporary-sprite caps.
+It runs under AddressSanitizer and UndefinedBehaviorSanitizer on ARM64.
+
+Spark cases cover reserve thresholds, every attachment and sound choice,
+factory width, point geometry, encoded endpoint, shade-in/scroll/noise/color,
+unchanged brightness/effects/ammo, temporary spawnflags and 50 ms scheduled
+removal. Failure/safety cases cover absent/invalid ammo, dead/inactive owners,
+invalid random values, nonfinite health/angles/basis/time, 12-bit endpoint
+overflow, callback weapon/owner deletion, strip/ammo change, factory failure,
+serial/private-data invalidation, same-weapon reentry and map-generation reset.
+The resource helper checks two models and all six sounds outside the effect
+path. Beam factory and sound/geometry boundaries are mocked, not a live engine.
+In particular this does not prove that the legacy GetClassPtr allocator can
+recover from engine edict/heap exhaustion before BeamCreate returns.
+
+The final ARM64 server Waf target linked successfully in 1.160 seconds.
+The final complete regression run passed all 219 tests in 188.257 seconds,
+including native inventory reproducibility and the expanded helper fixture.
+There is no complete registered shockrifle weapon yet: no live priming,
+depletion/drop/save-load, crowded-server, ARMv7 or iOS comparison is claimed.
+No client or resvenclient synchronization accompanies this slice.
+
+## F122–F123 — shockroach schedules/detonation and pickup research
+
+Run the shock-family group with `python -m unittest discover -s scripts/tests
+-p 'test_sven_server_shock*.py' -q` on one shell line. The final focused run
+passes 38 tests, including eight roach tests, in 23.755 seconds.
+
+New paired-native coverage executes base selector meanings, all three raw
+schedule/task tables, 72 roach selection combinations per binary, complete
+detonation bodies (direct/radius filters, message bytes, owner attribution,
+cleanup and repeated calls), and complete Use plus its actual active-item
+query (ground/dead/player/active-item validity/block flag and failed grants).
+Grant execution, damage callbacks, the common radius routine, base Killed
+and engine writers are explicitly controlled boundaries, not live gameplay.
+
+The actual portable class fixture under ASan/UBSan adds local enum mapping,
+20-second expiry, thrown/primed task selection, upward/falling detonation,
+damage/radius/message output, owner loss/no-private owner, repeated/reentrant
+death, participant deletion from damage/radius/message callbacks, invalid
+damage/radius values, absent message registration and a reset that actually
+frees the old roach plus its edict. It verifies all effect resource precaches.
+The save serializer and complete scheduler remain mocked, and actual engine
+RadiusDamage/Killed internals are not covered by this fixture.
+
+ARM64 server linked successfully in 4.062 seconds after lifecycle-generation
+integration. The existing client.cpp nontrivial-memset warning remains
+unrelated and unchanged. No complete weapon or roach factory was enabled.
+No live/mobile gameplay, ARMv7/iOS or original save-file parity is claimed.
+The final complete regression run passed all 229 tests in 221.515 seconds,
+including the reproduced inventory snapshot with updated player.cpp source
+line locations after message registration. The earlier stale source-line
+snapshot mismatch was corrected; it was not a wire-protocol test failure.
+
+## F121 — shockroach normal core (2026-12-10)
+
+Run `python -m unittest discover -s scripts/tests -p
+'test_sven_server_shockroach*.py' -v` on one shell line. Five tests pass:
+four execute pinned Linux/Windows native function bodies (spawn/caps,
+range gates, aimed/fallback leap and bite), and one compiles the actual
+portable implementation under ASan/UBSan with actual EHANDLE and validity
+methods plus mocked monster/engine boundaries. The native floating threshold
+edge, missing/stale enemy, map health, world bounds and cooldown are checked.
+
+The local fixture checks resources/custom model, map health, targeting,
+normal attack task completion and fallback, gravity clamping, long-jump speed
+cap, missing/stale enemy, invalid numeric input, and callbacks deleting the
+roach during origin/vector/gravity/RNG/sound or deleting a bite participant.
+The fixture does not test the engine save serializer: its save boundary is
+mocked, and save/load still needs live validation. No map can spawn this
+unregistered staged class yet. Pickup/use, primed/thrown AI, their messages,
+actual physics/model animation, ARMv7 and iOS device parity remain open.
+
+ARM64 server Waf build passed in 0.807 seconds. No client rebuild is required
+for this isolated server source, and no client or resvenclient edits were made.
+The final complete regression run passed all 226 tests in 153.488 seconds;
+the independent foundation/inventory group also passed its four tests.
+
+## F118 addendum — shockrifle low-charge presentation
+
+Run `python -m unittest discover -s scripts/tests -p
+'test_sven_server_shock_lowcharge_native.py' -v` on one shell line.
+The focused test passes 48 sub-scenarios: both pinned binaries, eight charge
+counts (0, 1, 24, 25, 26, 29, 30, 31), three gate/allocation combinations.
+It checks the probability gate, random ranges, beam factory argument, output
+point, attachment 4, raw beam presentation fields, 50 ms lifetime and optional
+last-table spark sound even if beam creation fails. Geometry/RNG/beam/sound
+boundaries are controlled; this is not live rendering, a full original weapon
+test, a completed portable effect helper or proof of ARM ABI equivalence.
+The additional native metadata test resolves the spawnflags/effects fields
+from both save tables. Local helper and actual CSprite::ObjectCaps sanitizer
+tests ensure the temporary spawnflag is set without altering effects and
+prevents save/transition persistence. The ARM64 server Waf target linked
+successfully after the one-line correction; no new client binary is needed
+for this server-only change. Local gameplay/save-load is not live-tested.
+The final complete suite passed 219 tests in 187.712 seconds, including the
+corrected helper fixture, actual sprite caps, native field metadata and both
+native ObjectCaps bodies. Earlier editing-time harness failures were resolved
+before this clean run; they are not reported as passing validation.
 

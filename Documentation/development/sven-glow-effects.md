@@ -27,6 +27,32 @@ exercises real glow spans with partial/full/front/behind occluders and verifies
 that drawing a glow does not overwrite the depth buffer. A GL-state harness
 checks the actual render-mode switch and the world-only trace behavior.
 
+### Billboard depth correction — 2026-12-09
+
+A later wall-protection workaround moved glow/additive sprite geometry toward
+the camera by up to 128 world units and scaled it down to preserve its apparent
+size. Depth testing was still enabled, but used this displaced geometry: an
+occluder between the original and displaced positions could no longer cover the
+sprite. Even a partially obstructed sprite with a clear center ray could leak
+through the object covering its edge.
+
+That workaround and its additional visibility trace have been removed. Sprites
+now use their actual world/attachment position and scale for depth testing.
+Glow and additive modes both explicitly enable GL_DEPTH_TEST, without writing
+depth; additive mode no longer depends on the preceding draw's state. Genuine
+intersection with opaque geometry can clip a sprite rather than moving the
+whole effect in front of that geometry. The existing laser-dot exception and
+optional r_traceglow center test are unchanged.
+
+`scripts/tests/test_sven_sprite_occlusion.py` executes the actual
+R_DrawSpriteModel and R_DrawSpriteQuad bodies under ASan/UBSan with a small
+controlled depth rasterizer. It covers partial/full occlusion, objects behind
+the sprite, a large sprite behind a narrow occluder, near/far distances, frame
+lerping, model attachments, inherited disabled depth state, unchanged depth
+buffers and the existing laser behavior. As a negative control, the pre-fix
+renderer fails the half-covered-sprite assertion. This isolates the geometry
+bug but does not replace a real Android/iOS GPU test of the reported scene.
+
 ## Additional message handlers
 
 Reference addresses below are from the supplied `client.dll`, image base

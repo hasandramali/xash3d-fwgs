@@ -22,6 +22,60 @@ runtime message IDs.
 
 ## Initial entity counts
 
+F128 connects priming/postframe presentation, idle decay/animation and guarded
+depletion/detachment to the staged class. New paired idle and virtual dispatch
+tests correct the random threshold and underwater secondary follow-up.
+Primary/secondary firing, living conversion/drop and prediction remain open;
+neither shock-family factory is enabled and entity counts are unchanged.
+
+F127 adds a concrete staged shockrifle world/ownership/charge/deploy/holster
+core and two verified usermessage registrations, but no entity factory.
+At that slice combat/depletion/return-to-roach and prediction were unfinished.
+The new source is deliberately not exposed as a weapon with inherited no-op
+attacks. `shockrifle_contract.local_core` lists the exact implemented subset.
+
+F126 fixes the native schedule-installation priming window, adds the verified
+landing branch, and tests explicit local persistence and the combined actual
+pickup/grant path. The full weapon dependency is still absent; factory count
+is unchanged. Typed fixture saves are not live engine save/load parity.
+
+F122–F123 add shockroach timed/thrown/primed schedule selection, detonation,
+owner attribution, damage-cvar and 13-byte SRDetonate registration. Status:
+**implemented subset, sanitizer regression passed and ARM64 linked**.
+Native Use/grant gating is now executed in both binaries, but the portable
+full shockrifle and pickup integration are unfinished. F124 adds a tested
+new-ownership grant foundation, not a complete native grant replacement.
+F125 names the exclusive-hold field from native property metadata and hooks
+the checked grant into staged roach Use; the full weapon is still required.
+The staged roach factory remains unregistered; no additional entity is counted.
+
+F121 stages an unregistered CSvenShockRoach normal spawn/leap/bite core.
+Status: **implemented subset, sanitizer regression passed and ARM64 linked**.
+Paired-original controlled execution verifies spawn, range gates, leap and
+bite. Native use/pickup, primed/thrown schedules and explosion remain open;
+no new factory or message registration is counted. See roach_contract in
+the snapshot and findings.md for the SevenKewp/native differences.
+
+F120 adds native world-spawn/conversion tests and local four-slot muzzle
+ensure/reuse/removal. World/caps/bucket/conversion status: **contract verified
+within controlled native boundaries**. Muzzle lifecycle: **implemented and
+local sanitizer regression passed**. No weapon_shockrifle or shockroach
+factory is added locally; the living drop dependency is still unimplemented.
+
+F119 implements the low-charge spark and resource-precache helpers in the
+existing shockrifle effects module. Status: **implemented, local sanitizer
+regression passed**; no registered shockrifle weapon or live gameplay parity
+is claimed. This adds no entity candidate or usermessage registration.
+
+F118 adds a tested low-charge shockrifle presentation contract, not another
+entity factory. Both pinned function bodies now have controlled execution
+coverage for charge gates, geometry, attachment encoding, lifetime and sound
+selection. Status: **contract verified at the stated native boundaries**;
+local weapon/effect hookup remains pending. Save-table metadata identifies
+native `+0x1a0` as spawnflags; the existing muzzle helper now sets the local
+temporary-sprite spawnflag instead of corrupting the effects field.
+See findings.md and `test_sven_server_shock_lowcharge_native.py`.
+
 | Measurement | Count | Interpretation |
 | --- | ---: | --- |
 | Combined reference candidates and local names | 397 | Export names are not verified mechanics |
@@ -37,6 +91,11 @@ Automatic entity statuses remain `not reviewed`: a name match is not proof
 of implementation, regression coverage or live compatibility.
 
 ## Implemented non-weapon subsets
+
+F117 adds shared single-player/co-op skill-file initialization, invalid heal
+amount rejection and protocol-aware local HUD ownership selection. Classic
+controller/MP5 synchronization, extended ownership and missing NPC/entity
+families remain unfinished; SevenKewp is now an additional source reference.
 
 | Area | Evidence | Limits |
 | --- | --- | --- |
@@ -80,6 +139,9 @@ The client's `sven_weapons.cpp` is not a server implementation.
 
 ## Infrastructure already covered by targeted regressions
 
+- Checked canonical new-weapon grants with actual ownership/attachment checks,
+  rejected-gift cleanup, bounded traversal and lifecycle/reentry guards.
+  Duplicate-ammo grants and shockroach integration remain separate work.
 - Shared server reload start and magazine transfer helpers; client arithmetic
   remains unchanged.
 - Uzi staged reload, duplicate pickup conversion, paired ownership and split-drop.

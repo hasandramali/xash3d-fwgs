@@ -28,6 +28,12 @@ the i386 200-byte size as an ARM64 structure-copy size. Wire widths are separate
 
 ## Core usermessages
 
+The native Sven weapon-data ownership bridge is protocol-specific, not an
+automatic consequence of `cl_lw 1`. Local Xash-protocol servers use the
+clientdata weapon bitmask unless an explicit compatible ownership extension
+is negotiated. The HUD must not discard that mask merely because prediction
+is enabled. This legacy mask does not establish support for extended IDs.
+
 `-1` denotes variable-length registration, not a fixed payload or message ID.
 
 | Message | Registration | Payload |
@@ -72,6 +78,13 @@ Weapon ID, entity index, ammo index and resource precache index are distinct.
 
 Float bits are transferred without numeric float-to-integer conversion.
 The local role fields are zero because a complete role backend is absent.
+
+Official badge roles are supplied separately by ClExtrasInfo; byte 18 alone
+must never be treated as a donor tier. Its optional decoder is bounded and
+fail-closed, and does not alter the surrounding message stream. The encrypted
+envelope and native key derivation are recorded in findings.md (December 10
+scoreboard follow-up). Invalid or unsupported badge records do not disconnect
+the player. Local server privilege generation remains unimplemented.
 The client still accepts its existing 20/22-byte forms. Original recipient-
 specific health/armor hiding, including -128.0 and -1.0 branches, is not fully
 implemented merely because the normal packet format matches.
@@ -192,8 +205,12 @@ ready secondary/primary has priority. No new input bit or wire field was added.
 | SRPrimed | 5 bytes: owner entity BYTE, four bytes of global-time float32 bits |
 
 These fixed float messages are not quantized engine WRITE_COORD payloads.
-Register message IDs at runtime. The complete local shockrifle class and its
-priming/depletion registrations are not yet integrated.
+Register message IDs at runtime. F123 adds the 13-byte local SRDetonate
+registration and the roach detonation writer; the existing client reader is
+unchanged. The full weapon and its SRPrimed/SRPrimedOff registrations remain
+pending. Roach damage flags are 0x1100; weapon depletion uses 0x08001100.
+Do not silently conflate those paths or send engine coordinates in place of
+the three float32 bit patterns.
 
 Secondary's beam event uses the runtime shockriflebeam index, owner edict,
 FEV_NOTHOST, zero delay/origin/angles and six zero custom parameters. Do not
@@ -208,3 +225,23 @@ Muzzle sprites follow the owner with MOVETYPE_FOLLOW: skin=owner entity index,
 body=attachment 1..4 and aiment=owner edict. Native effects bit 0x8000 is
 confirmed as a write, but its consumer remains unresolved; no guessed renderer
 meaning was added. See `findings.md` for current research and safety boundaries.
+
+F124's checked new-weapon grant uses existing Spawn/Touch and inventory state.
+It adds no usermessage or ownership heuristic. Success means exact new-item
+ownership and attachment, not duplicate ammo acceptance or a native grant
+return-code interpretation. F125 connects it to the staged shockroach Use
+handler without registering the factory. The saved server-only exclusive-hold
+field does not add a message or change client prediction structures.
+
+F128 connects the staged postframe sender: SRPrimed is owner BYTE followed by
+the raw little-endian float32 time bits, not a numerically converted LONG.
+Depletion emits PVS SRDetonate with three raw float32 coordinates and BYTE 64,
+then the existing owner-only SRPrimedOff after checked detachment. No new
+message ID or wire format is introduced. Depleted weapons do not continue
+through base attack dispatch; the class is still not factory-registered.
+
+F127 registers SRPrimed with size 5 and SRPrimedOff with size 1. The staged
+empty-deploy path sends owner BYTE plus four zero bytes; holster sends the
+owner BYTE even for skiplocal=1, as in the pinned originals. At that slice the
+postframe sender and combat/prediction wiring were not enabled. Message IDs
+are still assigned by REG_USER_MSG, not copied from the original client.

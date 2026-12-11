@@ -2903,7 +2903,7 @@
         {
           "class": "CWallHealth",
           "source": "dlls/healthkit.cpp",
-          "line": 124
+          "line": 127
         }
       ],
       "status": "not reviewed"
@@ -3587,7 +3587,7 @@
         {
           "class": "CInfoIntermission",
           "source": "dlls/player.cpp",
-          "line": 5552
+          "line": 5558
         }
       ],
       "status": "not reviewed"
@@ -3798,7 +3798,7 @@
         {
           "class": "CHealthKit",
           "source": "dlls/healthkit.cpp",
-          "line": 41
+          "line": 42
         }
       ],
       "status": "not reviewed"
@@ -4473,7 +4473,7 @@
         {
           "class": "CDeadHEV",
           "source": "dlls/player.cpp",
-          "line": 5169
+          "line": 5175
         }
       ],
       "status": "not reviewed"
@@ -5137,7 +5137,7 @@
         {
           "class": "CBasePlayer",
           "source": "dlls/player.cpp",
-          "line": 271
+          "line": 277
         }
       ],
       "status": "not reviewed"
@@ -5150,7 +5150,7 @@
         {
           "class": "CRevertSaved",
           "source": "dlls/player.cpp",
-          "line": 5455
+          "line": 5461
         }
       ],
       "status": "not reviewed"
@@ -5170,7 +5170,7 @@
         {
           "class": "CStripWeapons",
           "source": "dlls/player.cpp",
-          "line": 5307
+          "line": 5313
         }
       ],
       "status": "not reviewed"
@@ -6210,7 +6210,7 @@
         {
           "class": "CWeaponBox",
           "source": "dlls/weapons.cpp",
-          "line": 1514
+          "line": 1517
         }
       ],
       "status": "not reviewed"
@@ -6818,10 +6818,127 @@
     "status": "guarded server-only StartReload used by DefaultReload; clip/reserve untouched until completion; client path preserved"
   },
   "shockrifle_contract": {
-    "status": "research: weapon metadata/charge/primary/secondary/depletion/priming boundaries tested; shock_beam, area-hit and single muzzle-sprite cores implemented; weapon hookup and full glow/policy backend pending",
+    "status": "research: weapon metadata/charge/primary/secondary/depletion/priming/world/drop boundaries tested; shock_beam, area-hit, four-slot muzzle and low-charge spark cores implemented; weapon and shockroach AI hookup pending",
     "weapon_vtables": {
       "server.so": "0x00ae3fb0",
       "server.dll": "0x1043ac34"
+    },
+    "local_core": {
+      "source": "dlls/sven_shockrifle.cpp",
+      "factory_registered": false,
+      "implemented": ["world spawn/resources/metadata", "exclusive hold flag", "checked owner binding", "charge arithmetic/depletion transition result", "strict single-step low-charge decay", "deploy", "holster/beam cleanup", "remove cleanup", "own save fields", "primed postframe effects", "idle decay/animation", "idempotent depletion explosion/detach"],
+      "pending": ["primary projectile firing", "secondary four-trace damage/armor", "roach conversion/drop", "complete prediction contract", "live save/load"],
+      "charge_api": "SpendCharges/DecayCharge return a depletion transition; WeaponIdle and empty ItemPostFrame execute guarded Deplete; attack callers remain pending",
+      "recharge_cvar_meaning": "cached 0..20 armor increment used by secondary; not ammo regeneration"
+    },
+    "idle_contract": {
+      "entries": {"server.so": "0x004defac", "server.dll": "0x10245810"},
+      "order": ["stop active beam", "one-step low-charge decay", "idle deadline check", "shared random", "animation"],
+      "random_threshold": 0.75,
+      "above_threshold": {"animation": 0, "duration": 3.75},
+      "otherwise": {"animation": 4, "duration": 2.5}
+    },
+    "roach_contract": {
+      "vtables": {"server.so": "0x00ae3c48", "server.dll": "0x1043aef8"},
+      "spawn": {"server.so": "0x004db308", "server.dll": "0x10246470"},
+      "animation_event": {"server.so": "0x004dba94", "server.dll": "0x10246cf0"},
+      "leap_touch": {"server.so": "0x004db966", "server.dll": "0x102469e0"},
+      "range_check": {"server.so": "0x004dafca", "server.dll": "0x102470a0"},
+      "model": "models/w_shock_rifle.mdl",
+      "bounds": [[-12, -12, 0], [12, 12, 24]],
+      "view_height": 20,
+      "body_target_height": 6,
+      "yaw_speed": 270,
+      "caps": 10,
+      "schedule_deadline_after_spawn": 20,
+      "health_and_bite_source": "headcrab skill values; map health preserved when nonzero",
+      "range": {"ground_required": true, "maximum_distance": 256, "minimum_dot_double": 0.65},
+      "jump": {"event": 2, "lift": 1, "minimum_gravity": 1, "minimum_height": 16, "maximum_aimed_speed": 650, "fallback_speed": 350, "cooldown": 2},
+      "schedule_contract": {
+        "entries": {"server.so": "0x004db776", "server.dll": "0x10247380"},
+        "native_base_selector": {"server.so": "0x0034632a", "server.dll": "0x101387e0"},
+        "native_schedule_types": {"range_attack1": 25, "die": 34},
+        "native_tables": {"server.so": ["0x00b1fce0", "0x00b1fca4", "0x00b1fcb8"], "server.dll": ["0x104eb818", "0x104eb8a4", "0x104eb878"]},
+        "names": ["SRRangeAttack1", "SRThrowDie", "SRDetonate"],
+        "waits": {"throw_die": 0.1, "detonate": 0.6},
+        "expiry": "pending non-range requests delegate to base Die at now >= spawn + 20",
+        "airborne_death": "nonprimed Die selects SRThrowDie only with no groundentity and FL_ONGROUND clear",
+        "local_task_ids": "local LAST_COMMON_TASK-relative detonation task; never native literal 115",
+        "change_schedule": {"server.so": "0x004dc0c6", "server.dll": "0x10247320"},
+        "priming": "sticky primed state is set before base ChangeSchedule when selecting SRDetonate",
+        "landing_task": {
+          "native_id": 114,
+          "local_id": "TASK_SHOCKROACH_WAIT_FOR_LANDING, local LAST_COMMON_TASK-relative",
+          "start": "wait without calling base StartTask",
+          "run": "complete when groundentity is nonnull or FL_ONGROUND is set; preserve task-failure state",
+          "reachability": "not present in the three verified native roach schedule tables"
+        }
+      },
+      "detonation_contract": {
+        "entries": {"server.so": "0x004dbe08", "server.dll": "0x10247180"},
+        "killed": {"server.so": "0x004dc03e", "server.dll": "0x10247150"},
+        "touch": {"server.so": "0x004dc09a", "server.dll": "0x10247170"},
+        "damage_flags": "0x1100 (SHOCK | NEVERGIB)",
+        "radius_multiplier": 2.5,
+        "message": {"name": "SRDetonate", "bytes": 13, "charge": 64},
+        "order": ["direct damage if different class and damageable", "radius damage", "PVS message", "base Killed with GIB_NEVER"],
+        "cleanup": "modelindex zero, no touch, no takedamage, SUB_Remove scheduled now + 0.1",
+        "attacker": "damage uses roach owner edict vars; base Killed receives its explicit attacker",
+        "local_repeat_policy": "entire detonation/death is idempotent; native repeat calls base Killed again without repeating effects"
+      },
+      "pickup_contract": {
+        "entries": {"server.so": "0x004db6f6", "server.dll": "0x102470f0"},
+        "active_item_query": {"server.so": "0x004a6d3e", "server.dll": "0x10205e10"},
+        "gate": "roach deadflag zero, grounded, player activator, active item m_bExclusiveHold clear",
+        "gift": "weapon_shockrifle, native grant flags 0x5000, final argument zero",
+        "failure": "native removes roach after grant boundary even when mocked grant result is zero",
+        "status": "native Use/query and property metadata verified; checked new-ownership adapter and staged Use compiled/tested; complete grant flags/API and full weapon pending; not a HasNamedPlayerItem gate",
+        "exclusive_hold_property": {
+          "name": "bool m_bExclusiveHold",
+          "linux_registration": ["0x002396ec", "0x00263c8a"],
+          "windows_registration": ["0x103060eb", "0x103067ab"],
+          "scope": "server-only saved field and staged roach Use gate; full selection/ownership policy pending"
+        },
+        "grant_tail": {
+          "entries": {"server.so": "0x004a0750", "server.dll": "0x102020ff"},
+          "remove": {"server.so": "0x0054b12c", "server.dll": "0x1026a8c0"},
+          "contract": "item with missing/stale/free/no-private owner is removed; valid owner or null item is retained",
+          "local_adapter": "SvenTryGiveNewWeapon; canonical registered new ownership only, no duplicate-ammo conversion",
+          "integration": "staged roach Use requires a successful new grant before removal; legacy GiveNamedItem/DefaultTouch unchanged; roach factory remains unregistered"
+        }
+      },
+      "status": "normal combat, timed/thrown/primed schedules, detonation and staged pickup compiled/tested; full shockrifle and native grant-flag coverage pending; factory unregistered"
+    },
+    "world_contract": {
+      "spawn": {
+        "server.so": "0x004dcb0a",
+        "server.dll": "0x102438c0"
+      },
+      "internal_bucket": 4,
+      "caps": 8,
+      "default_ammo": 100,
+      "world_model": "models/w_shock_rifle.mdl",
+      "recharge_cvar": "sk_plr_shockrifle_recharge",
+      "spawn_recharge_clamp": [
+        0,
+        20
+      ],
+      "conversion": {
+        "server.so": "0x004df8b4",
+        "server.dll": "0x10243c50"
+      },
+      "conversion_factories": {
+        "server.so": "0x004dc184",
+        "server.dll": "0x10250750"
+      },
+      "conversion_entity": "monster_shockroach",
+      "conversion_origin": "owner origin, yaw from owner view angles, owner edict assigned before Spawn",
+      "conversion_spawnflag": "0x80000000",
+      "throw_speed": 400,
+      "activity": 8,
+      "primed_conversion": "sets native roach state byte and sends SRPrimedOff to owner",
+      "native_failure": "conversion path still calls base detach and returns zero if roach factory fails",
+      "status": "both native bodies executed with controlled engine/factory/AI boundaries; local shockroach and complete weapon hookup pending"
     },
     "metadata": {
       "server.so": "0x004dc710",
@@ -7009,11 +7126,11 @@
       ],
       "renderamt": 255,
       "renderfx": 14,
-      "native_effect_bits": "0x8000 (semantic consumer not yet verified)",
+      "native_spawnflags": "0x8000 (temporary sprite; native save-table field offset 0x1a0, not effects 0x118)",
       "factory_arguments": "model, zero origin, animate=false, framerate=0",
       "attachment": "skin=owner entity index, body=attachment, aiment=owner edict, movetype=12",
       "reuse": "valid serial/free/private-data handles are skipped unchanged; missing/invalid slots recreated",
-      "local_status": "single sprite creation helper compiled and sanitizer-tested; caller must own/reuse/remove four EHANDLE slots; full weapon hookup and native effect-bit render policy pending"
+      "local_status": "single creation, four-slot ensure/reuse and snapshot removal compiled and sanitizer-tested; caller initializes four transient handles; complete weapon/save hookup pending"
     },
     "priming_contract": {
       "postframe": {
@@ -7038,7 +7155,42 @@
       "order": "if charge<=30: prime once, deplete if charge<=0; if primed: low-charge effects; then base ItemPostFrame",
       "sticky": "charge>30 does not clear an already primed flag in this function",
       "scope": "both postframe and priming message bodies executed; effects/depletion/base frame are controlled boundaries, not complete weapon tests",
-      "local_status": "research only; no new local message registration or live weapon sender"
+      "local_status": "SRPrimed(5) and SRPrimedOff(1) runtime registrations added; staged deploy/holster senders tested; primed postframe sender pending"
+    },
+    "low_charge_effects_contract": {
+      "entries": {
+        "server.so": "0x004dd9b0",
+        "server.dll": "0x102459f0"
+      },
+      "fraction": "min((30 - reserve) / 5, 1)",
+      "gate": "shared random [0,1] < fraction",
+      "sprite": "sprites/lgtning.spr",
+      "base_width": "int(5 + 20 * fraction)",
+      "factory_width": "int(shared random [base_width, base_width + 30 * fraction])",
+      "geometry": "gun position + forward * 24 + right * 4 + per-axis shared random in +/-(8 + 16 * fraction); view pitch multiplied by 9 before basis setup",
+      "attachment_range": [
+        1,
+        4
+      ],
+      "lifetime": 0.05,
+      "scroll": 50,
+      "noise": 100,
+      "flags": 64,
+      "color": [
+        96,
+        180,
+        255
+      ],
+      "sound_gate": "shared random [0,1] > double 0.7, including beam allocation failure",
+      "sounds": [
+        "buttons/spark1.wav",
+        "buttons/spark2.wav",
+        "buttons/spark3.wav",
+        "buttons/spark4.wav",
+        "buttons/spark5.wav",
+        "buttons/spark6.wav"
+      ],
+      "local_status": "precache and bounded spark helper implemented and sanitizer-tested; future weapon must call precache and invoke the helper from its primed postframe state; no registered weapon hookup yet"
     },
     "low_charge_decay": {
       "server.so": "0x004deeae",
@@ -7054,6 +7206,7 @@
       "entry": "0x004df0a8",
       "charge_cost": 2,
       "underwater_cost": 20,
+      "underwater_followup": "virtual secondary attack: ELF slot 0x264 -> 0x004df488, PE slot 0x260 -> 0x102442d0; the separate secondary water cost is not executed by the isolated primary test",
       "delay": 0.2,
       "underwater_delay": 0.5,
       "projectile": "shock_beam",

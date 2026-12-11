@@ -18,6 +18,7 @@ GNU General Public License for more details.
 #include "platform/platform.h"
 #include <stdlib.h>
 #include <errno.h>
+#include "sven_badges.h"
 
 #if _MSC_VER
 #include <intrin.h>
@@ -693,6 +694,8 @@ void *Sys_GetNativeObject( const char *obj )
 
 	if( !Q_strcmp( obj, "WindowInsets" ))
 		return host.window_insets;
+	if( !Q_strcmp( obj, SVEN_BADGE_API_NAME ))
+		return (void *)SvenBadge_GetAPI();
 
 	if( !Q_strcmp( obj, "MenuFactory" ))
 		return UI_GetMenuFactory();

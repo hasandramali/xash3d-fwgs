@@ -61,6 +61,51 @@ original Sven client.
 
 ## Validation
 
+### December 10, 2026: sbmesh latency investigation
+
+The supplied December 9 log connects directly to `109.176.229.158:27022`,
+not through Steam P2P. Its recorded `status` response on lost-world reports
+89 ms and 0 percent loss for the local player. The later xenwalk session has
+no comparable ping sample; the reported approximately 200 ms interval is not
+captured. FastDL connection time and duplicate split fragments alone do not
+establish gameplay RTT or its cause.
+
+The reference `hw.dll` SHA-256 is
+`e3c7f374b70845fb6f45c05906e4b5fe3dc9f394ab37bb653501d3b6a3282596`.
+Reading the PE cvar name/default pointers at the addresses above confirms
+`rate=50000`, `cl_updaterate=60`, and `cl_cmdrate=200`. These are defaults,
+not measured effective rates on this server. Our log reports `rate=25000`.
+No defaults or saved settings were changed on the basis of this comparison.
+
+One local inconsistency was fixed: connection setup applied `rate` to the
+outgoing netchannel only once. Changing it while connected updated userinfo
+but left the outgoing bandwidth limiter at the old value until reconnect.
+The active command path now reapplies the same existing MIN_RATE/MAX_RATE
+clamp before sending. It does not reset sequence numbers, reliable state or
+the existing bandwidth deadline, bypass choke, or send extra packets.
+This is not evidence that the reported 200 ms latency has been resolved.
+
+A follow-up disassembly found a separate pacing mismatch. In the same
+reference `hw.dll`, `0x1d270a6` loads `cl_cmdrate.value` from `0x1edf158`;
+`0x1d270b9..0x1d270d4` computes `realtime + 1 / cl_cmdrate` and stores the
+next command deadline. Our previous expression used the greater of cmdrate
+and FPS, allowing high-FPS clients to exceed the configured packet rate.
+It now uses the reference deadline expression after the existing 10..250
+cmdrate clamp. Existing held-back command accumulation, bandwidth checks,
+backup commands and signon ACKs are unchanged. Sending remains frame-bound:
+this does not create 200 packets per second at 60 FPS or a catch-up burst.
+The focused test exercises six cmdrates at seven framerates from 15 to 999.
+Lower packet overhead is expected when FPS exceeds cmdrate; an improvement
+in this server's actual ping has not been measured. The old source comment
+claiming the FPS override matched the original was unsupported and removed.
+
+`test_sven_network_rate.py` compiles the actual packet-entry code under
+AddressSanitizer/UndefinedBehaviorSanitizer and checks live increases,
+decreases, bounds, channel-state preservation, demo/disconnected guards,
+and the pre-signon ACK path for both protocols. A device comparison still
+needs same-server, same-time `status` and `net_graph 3` observations; server
+choke, rendering stalls and network RTT must not be conflated.
+
 Temporary harnesses using the actual snapshot functions and network bit reader
 exercise history growth and wraparound, preservation of retained states,
 non-resurrection of overwritten snapshots, output reservations, 16-bit delta

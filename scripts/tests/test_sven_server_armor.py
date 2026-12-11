@@ -174,6 +174,15 @@ int main() {
         assert(!player.TakeHealthWithLimit(amount));
     }
     CHealthKit kit;
+    player.pev->health=50;
+    for(float amount : {0.0f,-1.0f,std::numeric_limits<float>::infinity(),
+                        std::numeric_limits<float>::quiet_NaN()}) {
+        gSkillData.healthkitCapacity=amount;
+        const int beforeMessages=messages,beforeSounds=sounds;
+        assert(!kit.MyTouch(&player) && player.pev->health==50);
+        assert(messages==beforeMessages && sounds==beforeSounds);
+    }
+    gSkillData.healthkitCapacity=25;
     player.pev->health=90;
     assert(kit.MyTouch(&player) && player.pev->health==100);
     assert(!kit.MyTouch(&player));

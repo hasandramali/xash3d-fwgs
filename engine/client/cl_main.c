@@ -1083,6 +1083,8 @@ static void CL_WritePacket( void )
 	}
 	// cls.state can only be ca_validate or ca_active from here
 
+	cls.netchan.rate = bound( MIN_RATE, rate.value, MAX_RATE );
+
 	CL_ComputePacketLoss( );
 
 	MSG_Init( &buf, "ClientData", data, sizeof( data ));
@@ -1132,10 +1134,7 @@ static void CL_WritePacket( void )
 		int from, i, key;
 		int packet_loss = bound( 0, (int)cls.packet_loss, 100 );
 
-		// effective cmdrate never throttles below the current framerate so that
-		// a high-refresh display sends every frame (seq = +1, no heldback gaps),
-		// matching the original client's behavior.
-		cls.nextcmdtime = host.realtime + ( 1.0f / Q_max( cl_cmdrate.value, 1.0f / Q_max( host.frametime, 0.001f )));
+		cls.nextcmdtime = host.realtime + 1.0f / cl_cmdrate.value;
 
 		if( cls.lastoutgoingcommand < 0 )
 			cls.lastoutgoingcommand = cls.netchan.outgoing_sequence;

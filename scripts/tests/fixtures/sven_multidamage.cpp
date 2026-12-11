@@ -42,6 +42,7 @@ void LinkUserMessages() { ++linkedMessages; }
 BOOL UTIL_IsValidEntity(edict_t *entity);
 int shockEffectsResets=0;
 void SvenResetShockRifleEffects(){shockEffectsResets++;}
+void SvenResetWeaponGrants(){}
 ACTUAL_METHODS
 void CBaseEntity::Activate() { assert(!gMultiDamage.pEntity); ++activations; }
 int main() {

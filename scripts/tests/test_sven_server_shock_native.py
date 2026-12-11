@@ -482,7 +482,7 @@ class ShockNative(unittest.TestCase):
         machine, image = self.machine("server.so")
         weapon, variables, owner, owner_vars = 0x20001000, 0x20002000, 0x20003000, 0x20005000
         edict, globals_address, table, gun_position = 0x20006000, 0x20007000, 0x20008000, 0x20009000
-        projectile, projectile_vars, event, discharge = 0x2000a000, 0x2000b000, 0x2000c000, 0x2000c010
+        projectile, projectile_vars, event, secondary = 0x2000a000, 0x2000b000, 0x2000c000, 0x2000c010
         stack, stop = 0x2001e000, 0x2001f000
         calls = []
 
@@ -498,9 +498,9 @@ class ShockNative(unittest.TestCase):
             if address == 0x4dd5fe:
                 self.assertEqual(arguments[0], weapon)
                 calls.append("stop")
-            elif address == discharge:
+            elif address == secondary:
                 self.assertEqual(arguments[0], weapon)
-                calls.append("discharge")
+                calls.append("secondary")
             elif address == 0x4ddfe4:
                 self.assertEqual(arguments[0], weapon)
                 calls.append("depleted")
@@ -535,7 +535,7 @@ class ShockNative(unittest.TestCase):
 
         write(weapon + 4, variables)
         write(weapon, table + 0x400)
-        write(table + 0x400 + 0x264, discharge)
+        write(table + 0x400 + 0x264, secondary)
         write(weapon + 0x1b4, edict, 9)
         write(weapon + 0x1f8, 3)
         machine.mem_write(weapon + 0x23e, struct.pack("<H", 123))
@@ -552,7 +552,7 @@ class ShockNative(unittest.TestCase):
         machine.mem_write(globals_address + 0x28, struct.pack("<9f", 1, 0, 0, 0, -1, 0, 0, 0, 1))
         write(0xb27e80 + 0x1ec, event)
         machine.mem_write(0x544680, b"\xd9\x05" + struct.pack("<I", globals_address) + b"\xc3")
-        for address in (0x4dd5fe, 0x4ddfe4, gun_position, event, discharge, 0x2fd202, 0x49c50c, 0x544742, 0x5461ba):
+        for address in (0x4dd5fe, 0x4ddfe4, gun_position, event, secondary, 0x2fd202, 0x49c50c, 0x544742, 0x5461ba):
             machine.hook_add(unicorn.UC_HOOK_CODE, boundary, begin=address, end=address)
         for reserve, water, beam in ((100, 0, 0), (3, 0, 0), (2, 0, 0), (1, 0, 0),
                                      (0, 0, 0), (100, 3, 0), (100, 0, 1)):
@@ -575,7 +575,7 @@ class ShockNative(unittest.TestCase):
                 if 0 < reserve <= cost:
                     expected.append("depleted")
                 if water == 3:
-                    expected.append("discharge")
+                    expected.append("secondary")
                 self.assertEqual(calls, expected)
                 self.assertAlmostEqual(scalar(weapon + 0x1e8), 100.5 if water == 3 else 100.2 if fired else 0, places=4)
                 if fired:

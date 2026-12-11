@@ -203,12 +203,14 @@ Priming sender: Linux `0x004dd866`; Windows equivalent is inline.
 The four effects are CSprite objects, not CBeam. Model:
 `sprites/blueflare1.spr`; zero origin, animate=false, framerate 0,
 attachments 1..4, scale 0.5, kRenderGlow, RGB 96/180/255, alpha 255,
-kRenderFxNoDissipation. Native effects ORs 0x8000. skin stores the owner index,
+kRenderFxNoDissipation. Native spawnflags ORs 0x8000 (corrected in F118 after
+checking the save-field tables; this is not the effects field). skin stores the owner index,
 body the attachment, aiment the owner edict, and movetype is MOVETYPE_FOLLOW.
 
 Valid slots are left untouched; missing/free/serial-mismatched/private-invalid
-slots are recreated. The effect bit's renderer/network consumer is unresolved:
-no guessed EF name or renderer behavior was added.
+slots are recreated. F118 resolves the previously misidentified bit through
+native save tables and ObjectCaps bodies: it is the temporary spawnflag,
+not an extra renderer/network effect. No new renderer behavior was added.
 
 `SvenCreateShockRifleMuzzleSprite` implements one attachment with owner,
 active-weapon, serial/private-data and generation checks before/after factory
@@ -224,10 +226,701 @@ Increasing ammo above 30 does not clear primed in this body.
 There is no direct decay call here. Low-charge random effects, the complete
 base-frame chain and full weapon integration remain unfinished.
 
+## F117: local inventory and single-player skill setup (2026-12-09)
+
+SevenKewp reference checkout: `eff00a72`. Its `dlls/hooks/hlds_hooks.cpp`
+CmdStart and `dlls/weapon/CMP5.cpp`
+are useful comparisons, but it does not provide Sven's modern MP5 zoom.
+No reference source files were copied or modified.
+
+**Verified local cause:** `CHudAmmo::Think` and slot selection used
+`cl_lw != 0` alone to select native ownership. However the engine invokes
+HUD_SvenWeaponData only for the Sven protocol. A local Xash server supplies
+the normal clientdata weapon mask; it cannot activate that bridge. Requiring
+`g_bSvenLocalWeapons` restores the legacy ownership reader without changing
+prediction preference or the remote Sven wire format. This is a necessary
+client-side correction at the local server/client boundary, not a server
+ownership heuristic. It does not solve ownership for IDs beyond that mask.
+
+**Verified local cause:** only CHalfLifeMultiplay's co-op constructor called
+the bounded skill parser before RefreshSkillData. CHalfLifeRules did not.
+The supplied engine.log reports GAME SKILL LEVEL:1, unknown `sk_healthkit`
+and zero `sk_healthkit1`, alongside zero NPC/weapon skill fields. The existing
+parser translates unsuffixed Sven settings to the skill-2 backend; it is now
+shared with the single-player constructor. Global skills still precede map
+overrides, and skill-only initialization does not apply server settings or
+replace retained equipment records. Missing NPC classes are not supplied by
+this correction. Zero/nonfinite healthkit healing is rejected before pickup
+notification/consumption; the general TakeHealthWithLimit API is unchanged.
+
+**Verified original boundary:** pinned server.so CmdStart at
+`0x0030a87c..0x0030a8f5` handles group tracing and random_seed; it does not
+read the usercmd pointer/weaponselect. Its Windows callback is `0x1012d3b0`
+in the existing snapshot. Therefore a missing CmdStart weaponselect branch
+is not, by itself, evidence of Sven incompatibility.
+
+MP5 remains a separate unfinished contract: the current server always runs
+the HL grenade secondary, while the native client-derived prediction has a
+40-degree zoom outside classic mode. Registering a cvar alone would not
+implement classic support, HUD synchronization or compatible local prediction.
+
+## F118 — Shockrifle low-charge visual contract (2026-12-10)
+
+Evidence uses the pinned server hashes listed in reference-inventory.json.
+`test_sven_server_shock_lowcharge_native.py` executes the complete Linux
+`0x004dd9b0..0x004ddfe4` and Windows `0x102459f0..0x10245fe4` low-charge
+effect bodies under Unicorn, intercepting shared random, global basis setup,
+gun-position query, beam creation/relink and sound emission. It does not
+execute the original game, renderer, allocator or random algorithm.
+
+**Verified within those boundaries, both builds:**
+
+- Let `fraction = min((30 - reserve) / 5.0, 1.0)`. Continue only if a shared
+  random sample in `[0,1]` is strictly less than that fraction. Thus reserve
+  30 has no spark; reserves at/below 25 have the maximum probability. There
+  is no extra time gate in this function; its caller controls invocation.
+- The random seed is read from the owner, not generated per effect. A normal
+  integer random call selects an attachment from 1 through 4.
+- Compute `base = int(5 + 20 * fraction)`, then pass the integer-truncated
+  shared random value in `[base, base + 30 * fraction]` as the second beam
+  factory argument. It is not simply `base` or a fixed 25.
+- Multiply only view pitch by 9 before the basis setup boundary. The point
+  is gun position plus forward times 24 plus right times 4, with one shared
+  random displacement per axis in `[-jitter,+jitter]`, where
+  `jitter = 8 + 16 * fraction`. Independent controlled basis vectors verify
+  the two coefficients and axis order; the real angle math is outside this
+  test boundary.
+- Resource: `sprites/lgtning.spr`. Raw native entvars writes are type/flags
+  `0x41` at `+0x148`, owner index plus attachment in `+0x110`, scalar 50 at
+  `+0x134`, integer 100 at `+0x114`, RGB `(96,180,255)` at `+0x150`, and
+  removal scheduled at `now + 0.05` through `+0x104`.
+- The function also writes `0x8000` at entvars `+0x1a0`. Native save tables
+  independently identify this field as **spawnflags**, not effects. The
+  FIELD_INTEGER/name/offset/count records are Linux `0x00b234e0` and Windows
+  `0x104eddb0`; effects records at `0x00b23310` and `0x104edbe0` instead name
+  offset `+0x118`. Tests read both records directly, including the field names.
+  The local equivalent is `SF_BEAM_TEMPORARY` / `SF_SPRITE_TEMPORARY`; the
+  local ObjectCaps implementation excludes temporary sprites from saves.
+  Portable code uses named fields/constants, never these i386 offsets.
+- Sprite factory constructors install vtables Linux `0x00ac54a0` and Windows
+  `0x10410078`. Slot 9 resolves to `0x00364bf0` / `0x101635f0`; executing
+  these native ObjectCaps bodies returns `0x80000000` if and only if
+  spawnflags contains `0x8000`, independent of effects. The metadata test
+  also exercises these bodies for six spawnflag and four effect masks per
+  binary. This confirms the temporary/non-save policy, not just its name.
+- After the beam attempt, a separate shared random `[0,1]` sample strictly
+  greater than the double constant 0.7 permits a sound. Choose one of
+  `buttons/spark1.wav` through `spark6.wav` with ordinary integer random;
+  channel 0, volume 1, attenuation 0.8, flags 0 and pitch
+  `int(100 + 20 * fraction)`. Beam allocation failure does not suppress this
+  sound branch. All six paths were read directly from the native table;
+  the emulated selection deliberately exercises its last entry.
+
+No low-charge spark helper was added yet: the complete weapon still needs
+correct precaching, owner/lifecycle validation, primed state and safe effect
+scheduling. Native postframe can invoke effects
+after depletion; a portable implementation must revalidate ownership rather
+than assuming a pre-depletion pointer is still usable. The existing muzzle
+helper's incorrect `effects |= 0x8000` was corrected to
+`spawnflags |= SF_SPRITE_TEMPORARY`; existing effect bits and unrelated
+spawnflags are preserved. Extracted-method sanitizer tests verify the actual
+sprite ObjectCaps behavior as well as helper writes and handle guards. The
+area helper retains its previous scope. MP5 modern/classic synchronization
+is independently still pending; this investigation does not enable classic
+mode or change remote-server prediction.
+
+## F119 — Local low-charge effect helper (2026-12-10)
+
+The F118 contract is now implemented by `SvenShockRifleLowChargeEffects` in
+the existing server effects module. `SvenPrecacheShockRifleEffects` supplies
+the two sprite resources and six native spark sounds for the future weapon's
+Precache phase. The helper is deliberately not called globally or exposed
+as a placeholder weapon factory.
+
+Native field metadata distinguishes animtime `+0x134`, framerate `+0x138`,
+scale `+0x144` and renderamt `+0x14c`. The native constant 50 is therefore
+implemented with `SetScrollRate(50)`, not a 50 FPS animation or opacity.
+The beam's `0x40` flag is the actual SDK `BEAM_FSHADEIN`. Its point-to-owner
+endpoint uses the existing 12-bit entity/4-bit attachment encoding, checked
+before packing. Native brightness remains the beam factory's default.
+
+The existing lifecycle/reentry scope is shared by area, muzzle and spark
+helpers. Serial/private-data checked handles are revalidated after external
+boundaries; callbacks that strip/destroy the weapon, change the owner/ammo,
+or reset the map stop subsequent work. An effect already created in the same
+generation is removed when its owning context becomes invalid. A lifecycle
+reset does not remove a possibly reused new-map entity. Invalid/dead owners,
+out-of-range ammo/index values and nonfinite numeric state are rejected.
+These are explicit portable safety policies, not claims that the native
+functions contained equivalent guards.
+
+There is no new ammo authority, ownership heuristic, damage callback or
+network parser. The helper allocates at most one beam per call, with the
+native 50 ms expiry; caller timing still belongs to the future weapon's
+ItemPostFrame implementation. Sound may still occur when allocation fails,
+as independently verified in both native bodies. Priming/depletion and
+world/drop policy remain separate unfinished work.
+
+## F120 — World/conversion contract and muzzle ownership (2026-12-10)
+
+Pinned original server hashes are unchanged. New tests execute complete
+native weapon spawn and conversion bodies with explicitly controlled engine
+boundaries; no original game session or native NPC AI was executed.
+
+**World spawn:** Linux `0x004dcb0a`, Windows `0x102438c0` precache, request the
+mapped `models/w_shock_rifle.mdl`, set ID 28/default charge 100, capture the
+map damage field and enter the native fall-init boundary. The cached recharge
+value is clamped to 0..20 from `sk_plr_shockrifle_recharge`. Tests cover six
+finite settings including both sides of that clamp. The field is not named
+an armor capacity just because it is used near later armor handling.
+
+Native weapon vtables are Linux `0x00ae3fb0` / Windows `0x1043ac34`.
+Linux slot 137 (`0x004dfac6`) and Windows slot 136 (`0x1014a650`) return the
+internal item bucket **4**, independently of GetItemInfo's HUD slot **9**.
+Both slot-9 ObjectCaps bodies return **8** (the local impulse-use cap value).
+The caps result alone does not implement the Use/pickup handler. Do not store
+this weapon in a local six-bucket array at index 9.
+
+**Conversion/drop-like virtual:** Linux slot 139 (`0x004df8b4`), Windows slot
+138 (`0x10243c50`) invokes the `monster_shockroach` class factory, not a
+weaponbox. Export thunks `0x004dc116` / `0x10247420` independently jump to
+the same factory addresses `0x004dc184` / `0x10250750` used by this method.
+
+Before the spawned object's virtual Spawn call, it receives the player's
+origin, owner edict, view yaw and raw spawnflag `0x80000000`. The method then
+passes owner view angles to a direction helper and multiplies its output by
+400, clears the touch member callback and requests activity value 8. The
+direction helper and activity implementation are controlled test boundaries;
+this test does not simulate their physics or animation. When the weapon is
+primed, an additional native roach state byte is set and SRPrimedOff is sent
+to the owner. Native detach is called at the end and the method returns zero,
+even if the mocked factory returns null. A future portable allocation-failure
+policy must be explicit, not disguised as successful native AI behavior.
+
+The shockroach spawn/pickup/primed AI must therefore be implemented before
+this route can be fully connected. SevenKewp `eff00a72` supplies useful
+structure, but its CShockRifle starts with 10 charges and recharges ammo;
+copying it would not reproduce the native 100-charge priming/depletion path.
+No reference source or binary was copied into the runtime for this slice.
+
+**Local muzzle lifecycle:** `SvenEnsureShockRifleMuzzleSprites` accepts a
+caller-owned, zero-initialized four-EHANDLE array. Valid private-data slots
+are left unchanged; missing/free/killed/serial-invalid slots are recreated.
+Partial allocation failure keeps successful slots available for retry.
+Context loss removes effects created by the current call without stealing
+another callback's published replacement. A weapon's existing effects still
+belong to its future holster/remove implementation.
+
+`SvenRemoveShockRifleMuzzleSprites` snapshots and clears all four caller
+handles before the first removal. It works only on that snapshot afterwards,
+so callbacks may delete the weapon/member array or repopulate it safely.
+Serial checks and map-generation checks prevent removal of reused entities.
+The single-sprite factory now checks the lifecycle generation before touching
+its returned pointer: a level reset can have freed that object already.
+All new temporary EHANDLE arrays are explicitly value-initialized because
+this SDK's EHANDLE has no default constructor that clears its members.
+
+The real-method sanitizer fixture covers four-slot properties, unchanged
+valid reuse, stale/partial/failing slots, successful retries, callback deletion
+of heap-resident member arrays, recursive ensure/removal, new-slot publication,
+duplicate handles and a reset that actually frees both the weapon and freshly
+created sprites. The complete weapon class and live save/load remain pending.
+
+## F121 — Shockroach normal combat foundations (2026-12-10)
+
+Pinned original server hashes are unchanged. The factory constructors install
+vtables Linux `0x00ae3c48` / Windows `0x1043aef8`; this identifies the class
+independently of nearby export-name labels in disassembly. No original
+engine session was run. Evidence below distinguishes full body emulation
+with mocked engine boundaries from still-open AI and pickup interpretation.
+
+**Verified by paired-body execution:** Spawn Linux `0x004db308` / Windows
+`0x10246470` uses `models/w_shock_rifle.mdl`, bounds (-12,-12,0)..(12,12,24),
+SOLID_SLIDEBOX, MOVETYPE_STEP, blood color 195, view height 20, FOV 0.5,
+MONSTERSTATE_NONE and a schedule deadline at now + **20 seconds**. Zero map
+health is replaced by the headcrab-health skill value; nonzero health is
+preserved. The native custom-model resolver, model/size setters, Precache
+and MonsterInit are controlled boundaries, not fully executed subsystems.
+ObjectCaps returns 10 (impulse-use plus across-transition).
+
+Range check Linux `0x004dafca` / Windows `0x102470a0` requires FL_ONGROUND,
+distance <=256 and a float dot promoted against the double literal 0.65.
+Consequently float32(0.65) itself is slightly below the double threshold;
+the next higher test value passes. Secondary range attack returns false.
+Yaw setters `0x004dafb8` / `0x102469d0` write 270; Center helpers
+`0x004daf4c` / `0x10246ab0` target origin + (0,0,6).
+
+Animation event 2, Linux `0x004dba94` / Windows `0x10246cf0`, clears grounded
+state, raises origin by 1, and computes an aimed jump using gravity >=1,
+height >=16, sqrt(2*gravity*height), a maximum vector length of 650 and a
+two-second attack deadline. No valid enemy uses forward.x/forward.y/up.z
+times 350. Tests execute complete native bodies for valid, absent and stale
+enemy handles, short and long trajectories, with controlled MakeVectors,
+origin, RNG, gravity and sound boundaries. This does not execute collision
+physics or model animation events. Both jump sounds are real resource names.
+
+LeapTouch Linux `0x004db966` / Windows `0x102469e0` ignores non-damageable
+or same-class entities without clearing touch. A different damageable entity
+clears touch, but only an airborne roach emits the bite and applies headcrab
+bite damage with DMG_SLASH. Native damage callbacks are mocked. The local
+core deliberately clears touch before callbacks, rather than after damage,
+to prevent repeated bites through callback reentry. It also checks handle
+serial/private identity around callbacks and rejects nonfinite jump input.
+The jump arithmetic uses double intermediates for overflow safety; ordinary
+native inputs agree within 0.001 units, not bit-identical floating-point math.
+
+**Not ported yet:** native Use (`0x004db6f6` / `0x102470f0`) includes a helper
+that reads the player's active weapon state byte; it is **not evidence of a
+simple HasNamedPlayerItem check**. Gift flags, the base grant and removal path
+still need independent execution before implementing pickup. Native schedule
+tables at Linux `0x00b1fca4`, `0x00b1fcb8`, `0x00b1fce0` name SRThrowDie,
+SRDetonate and SRRangeAttack1. Their 0.1/0.6-second waits and primed death
+virtuals are research evidence, not completed portable behavior. The local
+class saves its 20-second deadline but does not yet consume it in selection.
+Neither its factory nor a full weapon_shockrifle is registered. This avoids
+exposing an ordinary headcrab alias or silently deleting a failed pickup.
+
+SevenKewp eff00a72 was inspected only as a structural reference. Its 4-unit
+bounds, initial FLY movement, first-seconds policy and different yaw speed
+must not replace the independently observed native values. It cannot supply
+the complete original shockrifle/roach state machine unchanged.
+
+## F122 — Shockroach death schedules and enum translation (2026-12-10)
+
+Pinned original hashes are unchanged. Paired native base selector bodies
+Linux `0x0034632a` / Windows `0x101387e0` return schedule names **Range Attack1**
+for native type **25**, and **Die** for native type **34**. These values must
+not be copied into the local SCHEDULE_TYPE enum. In particular the 34 branch
+in the roach selector is a death branch, not another ranged-attack request.
+The F121 normal attack schedule was staged; it did not yet implement this
+death selection. Task numbers and schedule-type numbers are separate enums.
+
+The roach selectors `0x004db776` / `0x10247380` were executed across 72
+cases per binary: three types, primed/unprimed, grounded/airborne, presence
+or absence of the groundentity pointer, and before/at/after the deadline.
+The actual native base selector is first executed to identify enum meanings;
+its later calls are controlled boundaries for checking the delegated type.
+Native tables and task lists are read independently in both binaries:
+
+| Schedule | Linux / Windows table | Tasks |
+| --- | --- | --- |
+| SRRangeAttack1 | `0x00b1fce0` / `0x104eb818` | stop, face, ranged attack, idle, face, random wait 0.5 |
+| SRThrowDie | `0x00b1fca4` / `0x104eb8a4` | stop, wait 0.1, die |
+| SRDetonate | `0x00b1fcb8` / `0x104eb878` | stop, wait 0.6, native custom task 115 |
+
+Range Attack1 always selects the custom range schedule. Die while primed
+selects SRDetonate. Nonprimed Die while airborne and with no groundentity
+selects SRThrowDie. Remaining requests at now >= spawn+20 delegate to base
+Die; earlier requests delegate unchanged. This is selection-time expiry,
+not an unconditional Think that interrupts every running task at exactly
+20 seconds. The groundentity pointer is distinct from the owner pointer;
+owner attribution was independently observed in the weapon conversion and
+roach detonation paths.
+
+The portable class now uses local SCHED_*/TASK_* names and a custom task at
+LAST_COMMON_TASK+1. Primed task startup selects ACT_RANGE_ATTACK1 and the
+detonation touch; the falling phase invokes Killed with GIB_NEVER. The raw
+native task value 115 does not appear in the portable implementation. The
+normal, thrown-death and detonation schedules all participate in the local
+custom-schedule table for save lookup. Full scheduler/save-load playback
+still needs live validation; extracted-method tests are not that playback.
+
+## F123 — Primed detonation and pickup boundaries (2026-12-10)
+
+**Detonation:** paired complete bodies Linux `0x004dbe08` / Windows
+`0x10247180` are executed with explicit engine, classification, direct/radius
+damage and base-Killed boundaries. First entry marks an explosion latch,
+clears modelindex/touch/takedamage, schedules SUB_Remove for now+0.1, applies
+direct damage to a damageable different-class target, performs radius
+damage, sends SRDetonate to PVS, then calls base Killed with GIB_NEVER.
+Direct and radius attackers come from the roach's owner edict vars; the
+attacker passed to base Killed is the explicit caller argument instead.
+Owner private C++ data is not required merely to retain an edict's vars.
+
+Both damage calls use **0x1100 = SHOCK | NEVERGIB**, not BLAST and not the
+weapon-depletion path's 0x08001100. Skill sources are
+`sk_shockroach_dmg_xpl_touch` / `sk_shockroach_dmg_xpl_splash`; radius is
+2.5*splash damage. The native message is 13 bytes: raw float32 origin x/y/z
+and charge byte 64. Tests compare all bytes for a fractional/negative/large
+origin, different-class and same-class targets, non-damageable targets and
+repeated entry. The repeated native entry skips effects but calls base Killed
+again. The local safety policy makes the entire transaction idempotent,
+including base death, to avoid duplicate callbacks through reentry.
+
+Portable changes register SRDetonate at runtime with size 13 and register
+the two unsuffixed damage cvars with the existing server skill-config path.
+The class saves its primed/exploded flags and deadline, checks participant
+identity around callbacks, and rejects nonfinite/negative damage and an
+overflowed radius. A readonly generation query reuses the already existing
+shockrifle lifecycle reset in ServerActivate/Deactivate. A changed generation
+stops work before dereferencing EHANDLE memory from a freed old map. The
+sanitizer fixture actually frees the old roach and its edict in that case.
+
+The native roach precache names `weapons/shock_discharge.wav` and
+`sprites/blueflare1.spr` at Linux `0x008fa0de` / `0x008fa0fa`. The portable
+precache also includes `weapons/shock_discharge2.wav` and `sprites/lgtning.spr`
+used by the existing local SRDetonate reader. These are client-contract
+resources, not a claim that the native roach directly precaches every one
+of them. Resources are precached once through entity Precache, not scanned
+or loaded on each think. No client reader/rendering code changed.
+
+**Pickup research:** complete native Use bodies `0x004db6f6` / `0x102470f0`
+and the actual active-item query `0x004a6d3e` / `0x10205e10` run together.
+Dead roaches, airborne roaches, non-player activators, and a valid active
+weapon with its use-block byte set do not grant. Missing/stale/free active
+weapon handles yield an unblocked query. Accepted calls invoke native grant
+with weapon_shockrifle, flags **0x5000**, and final argument zero, then remove
+the roach even when a mocked grant returns zero. This confirms it is not a
+HasNamedPlayerItem ownership test; the broader native meaning of that byte
+and all grant-flag semantics are still open.
+
+The local void GiveNamedItem API does not expose a successful attachment
+transaction and can leave an unaccepted item in the world. Blindly calling
+it repeatedly from Use or deleting the roach on that assumption would create
+duplication/loss risks. A reusable success-aware grant adapter, active-item
+contract and the actual local shockrifle are therefore required before the
+roach factory is registered. No placeholder factory, guessed weapon flag or
+new client ownership heuristic was introduced.
+
+Limits: the common RadiusDamage and base monster Killed implementations are
+controlled test boundaries, not fully executed here. Their own arbitrary
+callback/reentry safety, live physics/model animation, saved scheduler
+restoration and ARMv7/iOS device parity are not proven by this slice.
+The full shockrifle and other remaining Sven weapons are not completed.
+
+## F124 — success-aware new-weapon grant foundation
+
+References remain the pinned server hashes listed above. Native execution
+now covers the **post-touch tail**, Linux `0x004a0750` and Windows
+`0x102020ff`, with the remove helper as a controlled boundary at
+`0x0054b12c` / `0x1026a8c0`. Six owner/item states per binary verify removal
+for a missing, stale, free or private-data-less owner, retention for a valid
+owner, and no removal for a null item query result. This test begins after
+the actual spawn/touch calls; it does not execute the full grant method or
+establish a returned success code. An EAX value mocked in the previous Use
+test is not evidence that the original grant API returns a boolean.
+
+The portable `SvenTryGiveNewWeapon` has a deliberately narrower contract:
+canonical registered weapon names only, and **new ownership only**. Existing
+ownership is rejected before creating a gift; duplicate ammo conversion and
+the native grant flags are not guessed. It runs the existing factory,
+DispatchSpawn and DispatchTouch paths, then requires the exact created item
+in the existing player inventory with owner/aiment attachment intact. No
+weapon bit, ammo increase or matching classname alone can report success.
+No downcast of an unknown factory object or new item virtual/ABI slot is
+needed. Legacy GiveNamedItem, AddPlayerItem and DefaultTouch are unchanged.
+
+A rejected unattached gift is removed only if its serial/private identity is
+still the one created by this call. Linked, foreign-attached, replaced or
+reused entities are conservatively retained, not rolled back. This is not
+an atomic rollback API: arbitrary game callbacks can have their own effects.
+Inventory traversal is bounded by the map entity budget and assumes list
+nodes obey the existing SDK lifetime invariant; it cannot safely repair an
+arbitrary dangling C++ pointer already stored in that list. A malformed
+cycle/owner link rejects the grant rather than claiming success.
+
+The eight-entry synchronous scope excludes same-player reentry, including
+when other nested players occupy earlier slots. Lifecycle generation reset
+at ServerActivate/Deactivate prevents old transactions touching a freed map
+or clearing new-map scope entries. Work happens only on an explicit grant,
+not every frame; there is no filesystem scan or new network message.
+
+This foundation is intentionally not wired into the staged roach until its
+active-item policy and real shockrifle dependency are implemented. The
+unregistered factory remains unregistered; live pickup/save/load and device
+parity are still open. No existing client or GitLab behavior was changed.
+
+## F125 — named exclusive-hold field and staged roach Use
+
+The unknown active-item byte is now named by independent native property
+metadata, not a string-only inference. Linux property-registration slices
+`0x002396ec` / `0x00263c8a` associate offset 0x1e4 with the declaration
+`bool m_bExclusiveHold` at `0x008b8045`. Windows slices `0x103060eb` /
+`0x103067ab` associate the same declaration (`0x1047d7c8`) with offset 0x1d4.
+These are exactly the offsets read by the already executed active-item query.
+Windows' adjacent property description says the held item must remain
+selected and no more than one such item may be carried. The local field is
+a portable saved BOOL, not a copied byte offset or a new wire field.
+
+The staged PickupUse now checks the original live/grounded/player gate and
+the active item's exclusive-hold property before calling the F124 adapter.
+It removes the roach only on a proven new attachment. Unlike the native
+unconditional removal after the grant boundary, this conservative local
+policy preserves the roach if allocation, game rules or pickup fails. Same
+roach reentry is excluded; deletion/replacement of the roach or activator
+stops later state access. A deleted player cannot permanently latch the
+roach's pickup-in-progress state; another user can retry.
+
+Installation follows MonsterInit. The actual local base MonsterInit sets
+MonsterUse, and native spawn `0x004db440–0x004db44f` installs the roach handler
+after its base initialization. The fixture models that overwrite rather
+than hiding it behind a no-op base initializer. Installing before it would
+silently disable pickup. Map-generation checks protect the post-init write.
+
+No complete exclusive-hold selection/drop subsystem or script VM was added.
+No factory is registered yet: the full server shockrifle remains absent,
+so the registry-gated grant correctly fails rather than spawning a fake
+weapon. Full native grant-flag meanings, live pickup, model/physics and
+save/load comparisons are not established by these tests.
+
+## F126 — shockroach schedule boundary, landing and persistence
+
+Both native ChangeSchedule bodies (`server.so 0x004dc0c6`, `server.dll
+0x10247320`, same pinned hashes) run with controlled base-selector boundaries
+at `0x004c7cf6` / `0x10221480`. Selection of the detonation table sets the
+primed flag **before** dispatching to the base; other schedules preserve it.
+The previous local task-start priming left an unprimed window during the
+schedule's wait. Making ChangeSchedule virtual only in the local server
+declaration allows the override to run through real base-class dispatch;
+native offsets are not used in local code. A null local request is rejected
+instead of reaching the base ASSERT. This changes the local server C++
+vtable, not a network structure; native binary-plugin ABI is not claimed.
+
+Native StartTask/RunTask (`0x004db812` / `0x004db57e` and `0x10246900` /
+`0x102467b0`) contain a separate landing branch, numeric task 114: StartTask
+waits, and RunTask completes on either groundentity or FL_ONGROUND, unless
+the task-failed condition is set. The paired RunTask execution tests all
+eight ground/failure combinations per binary. The local task receives its
+own LAST_COMMON_TASK-relative ID; it is not raw native 114. It is not added
+to the three verified tables because none contains it.
+
+The other native special branch, task 90, is **TASK_WAIT_FOR_MOVEMENT_AP**,
+not stock TASK_WAIT_FOR_MOVEMENT (native 89). Windows enum registration at
+`0x1030ea88` names it via `0x10474b6c`; it treats waterlevel/airborne movement
+before falling back to base RunTask. That common Sven AI task is not yet a
+local shared-AI feature and must not be silently mapped to stock task 89.
+None of the three verified roach tables uses it. Its full engine/AI role
+remains P8 work, rather than a guessed extra roach schedule.
+
+Portable Save/Restore now executes the real local method bodies in the
+sanitizer harness, with typed field-copy/time-rebase boundaries instead of
+a no-op save macro. The same three own fields are retained; the transient
+pickup latch is not persisted and is cleared after a valid ReadFields return.
+Base/field failures propagate, nonfinite restored deadlines fail, and deleted
+or old-map objects do not receive subsequent writes. Tests cover a rebased
+20-second deadline, primed state, no replay of an already-exploded roach,
+and deletion in base/own save/restore callbacks. This is not original binary
+save compatibility or a test of the actual engine serializer.
+
+Ambient sound selection now guards both RNG callbacks before issuing a sound,
+and bite damage rejects nonfinite/nonpositive skill values. The combined
+pickup fixture executes the actual PickupUse and actual checked grant bodies
+together with a test-only weapon factory/Spawn/Touch boundary. It checks
+rejection/cleanup, retry/success, exact inventory attachment, duplicate,
+exclusive hold, absent registration and failed Spawn. No production dummy
+weapon, enabled incomplete factory, client or GitLab edits were introduced.
+
+Completion limit: the concrete server weapon_shockrifle class and its complete
+grant/drop/priming path remain necessary for real roach pickup and return.
+The roach-specific tested subset is not advertised as fully playable while
+that dependency and common NPC live/save/physics validation remain open.
+
+## F128 — shockrifle postframe, idle and depletion integration
+
+Pinned original hashes are unchanged. Existing paired body tests execute
+postframe `0x004df802` / `0x102456a0` and depletion `0x004ddfe4` /
+`0x10245ff0`. F128 connects those contracts to the staged class, not an enabled
+factory. Postframe marks primed before sending owner BYTE/time float bits at
+<=30 charges; the flag remains sticky. Empty weapons deplete instead of
+continuing into base attack dispatch. This early return is a local lifetime
+safeguard; the isolated native test replaces depletion with a returning stub
+and therefore observes subsequent effects/base dispatch, not real removal.
+
+Depletion sends SRDetonate at gun+forward*16-up*12+right*8, then owner direct
+damage and weapon-origin radius damage with flags 0x08001100. Valid positive
+skill damage is used; nonfinite/negative damage is rejected. Local gameplay
+adapts the native switch/detach boundary to GetNextBestWeapon and checked
+RemovePlayerItem(this,true). The local player API does not itself clear the
+ownership bit: a bounded remaining-item scan preserves a replacement ID 28,
+otherwise clears it. Removal is scheduled at current time, then primed-off
+is sent before owner references are cleared. A saved depletion latch prevents
+double damage/reentry; engine save/load is still not live-tested.
+
+New paired idle execution at `0x004defac` / `0x10245810` proves stop -> decay
+-> deadline -> random -> animation. The random comparison constant is **0.75**
+(ELF `0x0089551c`, PE `0x103f2e58`), not the assumed 0.8. Above it the native
+animation is 0 for 3.75 seconds; otherwise 4 for 2.5. The oracle covers both
+beam states, three deadlines and six random samples, including the boundary.
+The portable class test checks the same threshold plus depletion during decay
+even when the idle animation deadline has not expired. Stable client prediction
+is intentionally unchanged pending a separate original-client comparison.
+
+**Correction to earlier discharge wording:** primary's underwater branch first
+consumes 20 charges, then calls the secondary virtual slot. ELF call
+`0x004df45d` uses slot 0x264, which resolves in vtable `0x00ae3fb0` to
+`0x004df488`. PE call `0x10243eb0` uses slot 0x260 of `0x1043ac34`, resolving
+to `0x102442d0`. The earlier primary oracle controlled this boundary under
+the name discharge. It proves the first cost and dispatch, not the combined
+cost or effects of the actual nested secondary. This is now named secondary
+in that oracle; full primary/secondary integration remains the next work.
+
+## F127 — staged concrete shockrifle world/ownership/charge/holster core
+
+The new CSvenShockRifle is compiled but deliberately has no entity factory.
+It is a partial concrete implementation, not a fully playable weapon with
+inherited no-op attacks exposed to maps. Existing pinned metadata/world and
+holster tests remain the reference: world Spawn `0x004dcb0a` / `0x102438c0`,
+metadata `0x004dc710` / `0x102434d0`, holster `0x004dd6e4` / `0x10243b20`,
+beam stop `0x004dd5fe` / `0x102451b0`. The complete local class is compiled
+in a sanitizer fixture, rather than only testing a copied arithmetic model.
+
+World setup uses ID 28, exclusive hold, 100 default charges, no magazine,
+HUD slot 9/position 0 versus internal bucket 4, flags 6 and weight 25.
+Native model paths and all fourteen directly listed native sounds are covered
+through the new precache list plus the existing spark helper. The extra
+shock_discharge.wav is already required by the local roach path. Existing
+map model overrides are precached/preserved; generic replacement tables are
+not newly implemented. Entity precache requests remain roach then projectile,
+and the two runtime events keep their original names. A precache callback
+cannot publish event handles into an already destroyed old-map weapon.
+
+**Recharge is armor, not ammo:** native Spawn stores the clamped 0..20
+sk_plr_shockrifle_recharge value at `+0x270` / `+0x264`. The independently
+executed four-arc helper reads that same field as the armor increment; it
+does not regenerate shock charges. The local name m_flArmorRecharge reflects
+that consumer. The cvar and sk_plr_shockrifle_beam are now registered for the
+existing skill-config loader, without adding an ammo-regeneration loop.
+
+SpendCharges is a pure counter/depletion-transition kernel: positive charges
+are reduced with zero saturation; only a positive-to-zero transition returns
+true. It does **not** substitute a no-op for native depletion: callers must
+later connect that result to the still-unimplemented explosion. DecayCharge
+uses the native <=30 gate, strict now>deadline, one decrement per invocation,
+and next deadline now+0.05+remaining/60. No catch-up loop or reload is added.
+The fixture exercises the same reserve/cost/deadline matrices as the paired
+native charge/decay tests, with invalid owner/index and nonpositive cost guards.
+
+Deploy `server.dll 0x102439a0` sends SRPrimed(owner, zero float bits) if empty,
+then resolves models and uses DefaultDeploy animation 2 with extension bow.
+The local subset uses the verified default model paths. Holster preserves
+the native off-message even for skiplocal=1, owner next-attack +0.5 and viewmodel
+clearing; an active beam is stopped, its four muzzle handles cleaned and its
+attack/idle deadlines set to +0.5/+2. Muzzle cleanup uses the existing tested
+helper; its boundary is controlled in the new whole-class fixture.
+
+Identity checks are static methods. Calling a nonstatic member on a deleted
+polymorphic object just to validate its lifetime would itself be invalid
+before reaching the guard. Owner/weapon deletion, serial/private identity,
+map reset and actual old-edict deallocation are tested around these boundaries.
+Own Save/Restore fields include owner/muzzles, priming/beam state, damage and
+armor override, consume/decay deadlines and server absolute attack/idle timers.
+The fixture checks result/invalid-state handling and field round trips; actual
+engine handle/time serialization and live save/load remain untested.
+
+SRPrimed(5) and SRPrimedOff(1) registrations now exist; no message ID is fixed.
+The full primed postframe sender, both attacks, depletion/detach, living drop,
+complete pickup presentation and prediction remain open. No original remote
+client behavior or GitLab checkout was modified. Do not register this class
+or the roach factory until those missing behaviors are actually connected.
+
 ## Next research and validation
 
-Continue low-charge effects, internal item bucket and world/drop policy before
-assembling the full weapon state machine. Retain the current client behavior.
+### Optional client follow-up: scoreboard badges (2026-12-09)
+
+Initial status on December 9: investigated, not implemented. The user prefers
+leaving this optional feature absent over risking the stable client. The
+December 10 follow-up below supersedes that initial implementation status.
+
+Reference client.dll SHA-256:
+`f40e74b7a703d193188d628066660ff0ac4be2b09613ae4b7f8d2c671991e7d6`.
+Verified static call paths in that image:
+
+- `0x10030958..0x10030962` hooks ClExtrasInfo to `0x10032930`.
+- The handler reads an encrypted record through `0x10076ee0`, obtains the
+  connection-dependent context through `0x10031530` (selector 1), and calls
+  the decrypt/validation path at `0x100766a0`.
+- The envelope reader `0x10076ee0` reads three positive LONG lengths and
+  their associated data buffers; one length must equal the digester size.
+  These lengths must not be trusted for unbounded allocation in a port.
+- `0x10076869..0x100768f5` recalculates and compares the encrypted-data
+  digest before authenticated decryption. `0x10076a41..0x10076a59` requires
+  the decryption filter's integrity result. Neither check may be bypassed.
+- Only after successful decoding does `0x10032b3b..0x10032b7a` accept five
+  text fields, validate player index 1..32 and role -1..6, then store the role
+  at native extra-player-info offset 0x54 (stride 0x5c). These native offsets
+  describe evidence, not portable C++ struct layout.
+- ScoreInfo's show-privilege byte is a visibility gate, not the role itself.
+  Drawing at `0x10068a3b..0x10068a9e` requires that gate and role 1..6, then
+  selects donor 1/2/3, contributor, artist or developer respectively.
+
+The December 9 local HUD had icons and a visibility gate but a consume-only
+ClExtrasInfo handler. This was a real client implementation gap, not evidence
+that a particular server had no donors. Server-local donation ranks need not
+be official Sven badges.
+
+The rendering cost is small; this was not rejected as an FPS optimization.
+The remaining work is independently identifying/testing the complete key
+derivation, cipher and authenticated envelope, providing a portable bounded
+backend, and checking disconnect/changelevel/player-slot reuse. Do not infer
+roles from the visibility byte, hardcode SteamIDs or accept arbitrary
+plaintext in place of the envelope.
+
+### December 10 follow-up: isolated badge decoder
+
+Implemented a bounded, optional decoder using the engine's existing Mbed TLS
+library. No additional crypto dependency or Steam login/TLS initialization
+was added. GetNativeObject("SvenBadgeDecoder001") provides a versioned
+read-only interface; old engines or builds without Mbed TLS simply lack it.
+No engine/client callback table was enlarged. The normal usermessage parser,
+signon, authentication, retries and disconnect paths are unchanged.
+
+New independent evidence in the same pinned client.dll:
+
+- Constructor `0x1000a680` installs SHA256 at context+0x200 (vtable
+  `0x1011d47c`) and GCM_Final<Rijndael,...,false> at context+0x140
+  (vtable `0x1011dbcc`). Their MSVC RTTI identifies the algorithms.
+- Selector 1 in `0x10031530` hashes the exact text
+  `serverByte\nserverName\nserverLong\nmapBasename\nserverString` with SHA-256.
+  The map helper strips the extension/path from a 42-byte buffer; the
+  ClServerInfo string has a 44-byte buffer. The SHA-256 output is a raw
+  32-byte AES key, not hex or a Steam login key.
+  The original hostname buffer is 128 bytes; a separate bounded ServerName
+  capture avoids using the local UI's shorter 64-byte display buffer as key
+  material. This does not change UI layout or the normal hostname display.
+- The actual `0x10076ee0` reader is emulated in the regression suite. It
+  establishes the field order: plaintext length LONG; plaintext-digest
+  length LONG and digest; ciphertext length LONG and ciphertext; encrypted
+  digest length LONG and digest. Both digest lengths are 32. The earlier
+  generic description of three buffer lengths did not establish this order.
+- `0x10076832..0x1007683c` passes the plaintext digest as the 32-byte GCM IV.
+  `0x100769bc..0x100769d3` constructs AuthenticatedDecryptionFilter with
+  flags 16, truncated digest size 12, padding 5. Crypto++'s public
+  [filter declaration](https://github.com/weidai11/cryptopp/blob/master/filters.h)
+  identifies flags 16 as THROW_EXCEPTION with MAC_AT_END. The first 12 bytes
+  are supplied separately to the same default channel, not used as a nonce.
+  The message is ciphertext followed by a 12-byte authentication tag.
+- The encrypted digest is SHA-256 of ciphertext plus tag. Integrity must
+  pass before accepting the decoded five-field player/role text.
+
+The implementation limits packet/context/plaintext lengths to 2048/511/512
+bytes, uses bytewise little-endian LONG reads, authenticates the GCM tag and
+never commits a partial record. Unknown roles, lengths, missing metadata,
+unsupported API versions and authentication failures return without commands,
+disconnects or default console output. No entropy gathering or network work
+is started by the badge decoder. Decryption runs only on received records,
+not every rendered frame.
+
+The HUD stores the role against the current slot's name and unique-ID snapshot;
+it discards the badge when that identity changes or the HUD player table is
+reset. Repeated identical ClServerInfo does not erase existing badges. HUD
+reset retains the context header because it may arrive before InitHUD during
+signon; a changed header clears role caches and subsequent decoding uses the
+current server name/map. Rendering still requires ScoreInfo's visibility gate.
+
+Validation: the original reader and key-format function are emulated with
+explicit allocation/crypto/engine boundaries. The actual bundled GCM/SHA256
+decoder passes independently generated OpenSSL messages under ASan/UBSan,
+including every player/role, wrong keys, altered digests/tags, truncation,
+oversized fields and 10,000 malformed packets. A separate actual-client-source
+fixture covers API absence/version mismatch, slot reuse, context changes and
+InitHUD ordering without gameplay-state mutation. Original full crypto execution
+and live sbmesh badge appearance remain unverified; these tests are not a claim
+of on-device/end-to-end parity.
+
+First close the MP5 modern/classic synchronization gap exposed by local tests.
+For shockrifle, continue low-charge effects, internal item bucket and world/drop
+policy before assembling the full weapon state machine. Retain stable remote
+client behavior.
 Do not register an incomplete no-op weapon or claim native prediction support.
 
 General unfinished areas also include complete config/replacement/save behavior,

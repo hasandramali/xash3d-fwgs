@@ -248,11 +248,6 @@ R_SpriteOccluded
 Do occlusion test for glow-sprites
 ================
 */
-// world radius above which a sprite is left to clip into walls
-#define SPRITE_WALL_PROTECT_RADIUS 256.0f
-// furthest a sprite is pulled toward the eye for its depth test
-#define SPRITE_WALL_PULL_MAX 128.0f
-
 static qboolean R_SpriteOccluded( cl_entity_t *e, vec3_t origin, float *pscale )
 {
 	if( e->curstate.rendermode == kRenderGlow )
@@ -397,9 +392,6 @@ void R_DrawSpriteModel( cl_entity_t *e )
 	float scale = e->curstate.scale;
 	if( !scale ) scale = 1.0f;
 
-	// Laser sights (RPG and Desert Eagle both use sprites/laserdot.spr) must
-	// stay visible through walls; every other glow/additive sprite keeps the
-	// depth test and the wall pull below.
 	const qboolean skipDepthTest = !Q_stricmp( model->name, "sprites/laserdot.spr" );
 
 	if( R_SpriteOccluded( e, origin, &scale ))
@@ -438,9 +430,8 @@ void R_DrawSpriteModel( cl_entity_t *e )
 		pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
 		break;
 	case kRenderGlow:
-		pglEnable( GL_DEPTH_TEST );
-		// fallthrough
 	case kRenderTransAdd:
+		pglEnable( GL_DEPTH_TEST );
 		pglEnable( GL_BLEND );
 		pglBlendFunc( GL_SRC_ALPHA, GL_ONE );
 		pglDepthMask( GL_FALSE );
@@ -449,37 +440,6 @@ void R_DrawSpriteModel( cl_entity_t *e )
 	default:
 		pglDisable( GL_BLEND );
 		break;
-	}
-
-	// Glows and additive sprites are depth tested so players in front hide
-	// them, but a sprite touching a wall would lose the half inside it. Pull
-	// it toward the eye by its own radius and shrink it by the same ratio:
-	// the screen image is unchanged, only the depth test moves. Sprites the
-	// size of a big explosion (e.g. weapon_redeemer's fireball and glow) may
-	// still sink into walls so they don't fill the player's view.
-	if( !skipDepthTest && ( e->curstate.rendermode == kRenderGlow || e->curstate.rendermode == kRenderTransAdd ))
-	{
-		vec3_t toSprite;
-		float radius = 0.0f;
-		for( int axis = 0; axis < 3; axis++ )
-			radius = Q_max( radius, Q_max( fabs( model->mins[axis] ), fabs( model->maxs[axis] )));
-		radius *= scale;
-		VectorSubtract( origin, RI.rvp.vieworigin, toSprite );
-		const float dist = VectorLength( toSprite );
-		if( radius > 0.0f && radius < SPRITE_WALL_PROTECT_RADIUS && dist > 1.0f )
-		{
-			// Only for sprites the eye can reach: one behind a wall stays hidden.
-			pmtrace_t *trace = gEngfuncs.EV_VisTraceLine( RI.rvp.vieworigin, origin, PM_GLASS_IGNORE | PM_STUDIO_IGNORE );
-			if(( 1.0f - trace->fraction ) * dist <= radius + 8.0f )
-			{
-				// A surface seen at a grazing angle cuts the quad unless it is
-				// pulled several radii, so allow up to six, within limits.
-				const float pull = Q_min( Q_min( Q_max( radius * 6.0f, 24.0f ), SPRITE_WALL_PULL_MAX ), dist * 0.5f );
-				const float pulled = dist - pull;
-				VectorMA( RI.rvp.vieworigin, pulled / dist, toSprite, origin );
-				scale *= pulled / dist;
-			}
-		}
 	}
 
 	// all sprites can have color
