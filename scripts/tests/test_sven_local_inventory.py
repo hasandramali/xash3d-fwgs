@@ -4,10 +4,31 @@ import subprocess
 import tempfile
 import unittest
 
-from test_sven_server_foundations import SOURCE, function
+from test_sven_server_foundations import ROOT, SOURCE, function
 
 
 class LocalInventory(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("clang++"), "clang++ required")
+    def test_predicted_inventory_keeps_colliding_custom_weapons_selectable(self):
+        header = (SOURCE / "cl_dll/ammohistory.h").read_text()
+        resource = header[header.index("#define MAX_WEAPON_POSITIONS"):header.index("\nstruct WEAPON;", header.index("class WeaponsResource"))]
+        ammo = (SOURCE / "cl_dll/ammo.cpp").read_text()
+        slots = ammo[ammo.index("typedef struct { const char *name; int row; }"):ammo.index("\n// The ammo types", ammo.index("static bool GetStockWeaponSlot"))]
+        methods = function(ammo, 'extern "C" void DLLEXPORT HUD_SvenWeaponData(')
+        methods += "\n" + function(ammo, "int WeaponsResource::HasAmmo(")
+        methods += "\n" + function(ammo, "int WeaponsResource::CountAmmo(")
+        methods += "\n" + function(ammo, "WEAPON *WeaponsResource::GetFirstPos(")
+        methods += "\n" + function(ammo, "WEAPON* WeaponsResource::GetNextActivePos(")
+        fixture = (ROOT / "scripts/tests/fixtures/sven_hud_inventory.cpp").read_text()
+        source = fixture.replace("ACTUAL_RESOURCE", resource).replace("ACTUAL_SLOTS", slots).replace("ACTUAL_METHODS", methods)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "inventory.cpp"
+            executable = Path(directory) / "inventory"
+            path.write_text(source)
+            subprocess.run(["clang++", "-std=c++14", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", str(path), "-o", str(executable)], check=True)
+            subprocess.run([str(executable)], check=True)
+
     @unittest.skipUnless(shutil.which("clang++"), "clang++ required")
     def test_inventory_source_tracks_protocol_not_prediction_preference(self):
         source = (SOURCE / "cl_dll/ammo.cpp").read_text()

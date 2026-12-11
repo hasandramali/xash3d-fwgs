@@ -14,6 +14,13 @@ validation are recorded in findings.md and validation.md.
 
 ## References and working tree
 
+Client follow-up: cl_lw 1 canonical medkit placement collided with a registered
+custom melee weapon's server cell, hiding it from selection. The bounded HUD
+collision fallback now handles customs too, and unchanged metadata refreshes
+retain actual grid bookkeeping. See `../sven-custom-weapon-slot-collisions.md`
+for the supplied log evidence, native comparison and regression scope. Server
+rewrite remains paused; no GitLab synchronization was requested.
+
 Server work is temporarily paused at the user's request for a client regression:
 local-map prediction state surviving a later remote connection. The isolated
 connection/video reset and validation are documented in
