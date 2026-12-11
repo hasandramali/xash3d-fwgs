@@ -2917,6 +2917,8 @@ custom temporary decal
 */
 void GAME_EXPORT CL_FireCustomDecal( int textureIndex, int entityIndex, int modelIndex, float *pos, int flags, float scale )
 {
+	if( textureIndex <= 0 )
+		return;
 	ref.dllFuncs.R_DecalShoot( textureIndex, entityIndex, modelIndex, pos, flags, scale );
 }
 
@@ -2949,6 +2951,12 @@ void CL_ClearCustomSprayDecals( void )
 
 static int CL_SprayFallbackTexture( void )
 {
+	if( cl_spray_fallback > 0 )
+	{
+		const char *name = ref.dllFuncs.GL_TextureName( cl_spray_fallback );
+		if( COM_StringEmptyOrNULL( name ) || Q_stricmp( name, "#spray_lambda" ) )
+			cl_spray_fallback = 0;
+	}
 	if( !cl_spray_fallback )
 	{
 		Image_SetForceFlags( IL_LOAD_DECAL );
@@ -2979,12 +2987,18 @@ static void CL_PlayerDecal( int playernum, int customIndex, int entityIndex, flo
 	{
 		if( FBitSet( pCust->resource.ucFlags, RES_CUSTOM ) && pCust->resource.type == t_decal && pCust->bTranslated )
 		{
+			char decalname[MAX_VA_STRING];
+			Q_snprintf( decalname, sizeof( decalname ), "player%dlogo", playernum );
+			if( pCust->nUserData1 > 0 )
+			{
+				const char *name = ref.dllFuncs.GL_TextureName( pCust->nUserData1 );
+				if( COM_StringEmptyOrNULL( name ) || Q_stricmp( name, decalname ) )
+					pCust->nUserData1 = 0;
+			}
 			if( !pCust->nUserData1 )
 			{
-				char decalname[MAX_VA_STRING];
 				int width, height;
 
-				Q_snprintf( decalname, sizeof( decalname ), "player%dlogo", playernum );
 				textureIndex = ref.dllFuncs.GL_FindTexture( decalname );
 				if( textureIndex != 0 )
 					ref.dllFuncs.GL_FreeTexture( textureIndex );
@@ -3051,18 +3065,26 @@ get texture index from decal global index
 */
 int GAME_EXPORT CL_DecalIndex( int id )
 {
-	id = bound( 0, id, MAX_DECALS - 1 );
+	if( id < 0 || id >= MAX_DECALS || !host.draw_decals[id][0] )
+		return 0;
 
 	// decal textures may disappear behind our back: the renderer is restarted
 	// on vid_restart and its texture slots are reused when studio textures are
 	// evicted. A stale number then binds the default (magenta checkerboard) or
 	// white texture, i.e. exactly the broken decals players report, so verify
 	// the slot still holds the texture we asked for before reusing it.
-	if( cl.decal_index[id] != 0 && !Mod_AllowMaterials( ))
+	if( cl.decal_index[id] != 0 )
 	{
 		const char *texname = ref.dllFuncs.GL_TextureName( cl.decal_index[id] );
+		qboolean valid = !COM_StringEmptyOrNULL( texname ) && !Q_stricmp( texname, host.draw_decals[id] );
+		if( !valid && !COM_StringEmptyOrNULL( texname ) && Mod_AllowMaterials() )
+		{
+			string replacement;
+			if( Q_snprintf( replacement, sizeof( replacement ), "materials/decals/%s.tga", host.draw_decals[id] ) > 0 )
+				valid = !Q_stricmp( texname, replacement );
+		}
 
-		if( COM_StringEmptyOrNULL( texname ) || Q_stricmp( texname, host.draw_decals[id] ))
+		if( !valid )
 		{
 			if( cl_decal_debug.value )
 				Con_Printf( "DECAL %d '%s': cached texture %d now holds '%s', reloading\n",

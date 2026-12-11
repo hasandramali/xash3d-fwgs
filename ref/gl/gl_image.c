@@ -1351,6 +1351,8 @@ static void GL_DeleteTexture( gl_texture_t *tex )
 	}
 
 	// remove from hash table
+	if( FBitSet( tex->flags, TF_DECAL ) )
+		R_DecalTextureRemoved( tex - gl_textures );
 	gl_texture_t **prev = &gl_texturesHashTable[tex->hashValue];
 
 	while( 1 )

@@ -870,15 +870,12 @@ float *R_DecalSetupVerts( decal_t *pDecal, msurface_t *surf, int texture, int *o
 
 void DrawSingleDecal( decal_t *pDecal, msurface_t *fa )
 {
+	if( pDecal->texture <= 0 || pDecal->texture >= MAX_TEXTURES ||
+		R_GetTexture( pDecal->texture )->texnum == 0 )
+		return;
 	int numVerts;
 	float *v = R_DecalSetupVerts( pDecal, fa, pDecal->texture, &numVerts );
 	if( !numVerts ) return;
-
-	// the texture may have been released (renderer restart, texture cache
-	// eviction) while this decal survived. binding it would sample the default
-	// white/checkerboard texture, so drop the decal instead of drawing garbage.
-	if( R_GetTexture( pDecal->texture )->texnum == 0 )
-		return;
 
 	// decals are drawn after the world pass and must not inherit its texture
 	// state (lightmap combine, detail stage, vertex color). GoldSrc always
@@ -1232,7 +1229,7 @@ void R_DecalRemoveAll( int textureIndex )
 	if( textureIndex < 0 || textureIndex >= MAX_TEXTURES )
 		return; // out of bounds
 
-	for( int i = 0; i < gDecalCount; i++ )
+	for( int i = 0; i < MAX_RENDER_DECALS; i++ )
 	{
 		decal_t *pdecal = &gDecalPool[i];
 
@@ -1243,6 +1240,18 @@ void R_DecalRemoveAll( int textureIndex )
 		if( !textureIndex || ( pdecal->texture == textureIndex ))
 			R_DecalUnlink( pdecal );
 	}
+}
+
+void R_DecalTextureRemoved( int textureIndex )
+{
+	if( textureIndex <= 0 || textureIndex >= MAX_TEXTURES )
+		return;
+	for( int index = 0; index < MAX_RENDER_DECALS; ++index )
+		if( gDecalPool[index].texture == textureIndex )
+		{
+			R_DecalUnlink( &gDecalPool[index] );
+			memset( &gDecalPool[index], 0, sizeof( gDecalPool[index] ) );
+		}
 }
 
 /*

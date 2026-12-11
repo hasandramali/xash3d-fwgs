@@ -980,7 +980,7 @@ void GAME_EXPORT R_DecalRemoveAll( int textureIndex )
 	if( textureIndex < 0 || textureIndex >= MAX_TEXTURES )
 		return; // out of bounds
 
-	for( int i = 0; i < gDecalCount; i++ )
+	for( int i = 0; i < MAX_RENDER_DECALS; i++ )
 	{
 		decal_t *pdecal = &gDecalPool[i];
 

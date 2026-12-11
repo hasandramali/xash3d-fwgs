@@ -14,6 +14,26 @@ validation are recorded in findings.md and validation.md.
 
 ## References and working tree
 
+Server work is temporarily paused at the user's request for a client regression:
+local-map prediction state surviving a later remote connection. The isolated
+connection/video reset and validation are documented in
+`../sven-prediction-session-reset.md`. No server weapon mechanics or GitLab
+copy were changed for that fix; 243 regressions and the ARM64 client build pass.
+
+The subsequent first-connection report exposed extended ammo indices outside
+the old 32-slot client predictor and incorrect M16 empty/load defaults.
+See `../sven-prediction-extended-ammo.md` for native-client evidence and the
+separate decal cache/lifetime hardening. All 248 regressions pass; client-only
+ammo capacity is 256 and the server's 32-slot layout is unchanged. Server
+rewrite work remains paused.
+
+Optional spray/decal audit: original defaults are decalfrequency=30,
+r_decals=4096 and mp_decals=300; accepted spray timing is server-controlled.
+See `../sven-spray-limits.md` for native addresses and overlap/retention limits.
+Explicit decal cleanup in GL/software now scans the whole bounded pool after
+ring wrap, rather than treating the allocator cursor as an active count.
+No cooldown, decal budget or remote-server behavior was changed.
+
 - The active SDK is a separate repository at `hlsdk-portable/`; other checkouts
   may use `3rdparty/hlsdk-portable/`. Check the actual location before editing.
 - Reference hashes, exports, addresses, message registrations and disassembly

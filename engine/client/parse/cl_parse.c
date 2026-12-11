@@ -951,6 +951,11 @@ static void CL_ParseServerData( sizebuf_t *msg, connprotocol_t proto )
 		CL_ClearState ();
 
 	// Re-init hud video, especially if we changed game directories
+	s_predictionHead = 0;
+	for( int prediction = 0; prediction < WEAPON_PREDICT_HISTORY; ++prediction )
+		s_predictions[prediction].used = true;
+	if( clgame.dllFuncs.pfnResetWeaponPrediction )
+		clgame.dllFuncs.pfnResetWeaponPrediction();
 	clgame.dllFuncs.pfnVidInit();
 	float defaultFov = Cvar_VariableValue( "default_fov" );
 	if( defaultFov <= 0.0f ) defaultFov = 90.0f;

@@ -532,6 +532,7 @@ void R_RunViewmodelEvents( void );
 void R_DrawViewModel( void );
 void R_DecalShoot( int textureIndex, int entityIndex, int modelIndex, vec3_t pos, int flags, float scale );
 void R_DecalRemoveAll( int texture );
+void R_DecalTextureRemoved( int texture );
 int R_CreateDecalList( decallist_t *pList );
 void R_ClearAllDecals( qboolean includePermanent );
 byte *Mod_GetCurrentVis( void );
