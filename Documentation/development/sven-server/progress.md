@@ -27,6 +27,14 @@ existing unrelated compiler warnings remain. No device or iOS build was run.
 
 ## References and working tree
 
+Crash follow-up (2026-12-12): the supplied Android ARM64 log identifies
+R_MarkLights through R_PushDlightsForBmodel, not voice decoding. Render-light
+roots, node/plane membership and surface ranges are now validated, with a
+bounded traversal. A negative-root sanitizer reproduction fails before and
+passes after the fix; valid lighting comparisons pass. See
+`../sven-brush-light-traversal.md` for evidence and unresolved pointer origin.
+Server work remains paused and the GitLab copy is untouched.
+
 Concurrent voice audit (2026-12-12): original hw.dll confirms rate=50000;
 the project default remains 25000 at the user's request, without overriding
 archived user settings. The brief default-rate increase was reverted.
