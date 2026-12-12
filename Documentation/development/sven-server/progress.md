@@ -27,6 +27,16 @@ existing unrelated compiler warnings remain. No device or iOS build was run.
 
 ## References and working tree
 
+iOS build follow-up (2026-12-12): buildlog.txt stops in Stream_OpenWAV,
+where goto invalid bypasses initialized declarations and Apple Clang reports
+-Werror=jump-misses-init. Function-scope declarations now precede the failure
+branches; decoding, allocation order and cleanup are unchanged. No compiler
+warning or configure test was disabled. A C++-compiled extraction of the real
+chunk finder/open function passes ASan/UBSan for PCM, IMA ADPCM, truncated and
+malformed headers, and missing files (one test, 1.335 seconds). The complete
+C translation unit passes native syntax checking. Xcode/iOS linking remains
+unavailable in this Termux environment.
+
 Crash follow-up (2026-12-12): the supplied Android ARM64 log identifies
 R_MarkLights through R_PushDlightsForBmodel, not voice decoding. Render-light
 roots, node/plane membership and surface ranges are now validated, with a

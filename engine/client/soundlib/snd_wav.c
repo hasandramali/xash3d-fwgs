@@ -694,8 +694,14 @@ stream_t *Stream_OpenWAV( const char *filename )
 	int last_chunk = 0;
 	byte header[20];
 	int chunkSize, dataSize;
+	int format, channels, blockAlign, bits, width;
+	int blockSamples = 0;
+	uint rate;
 	uint factSamples = 0;
+	uint64_t frames, decodedSize;
+	fs_offset_t dataOffset, available;
 	file_t *file;
+	stream_t *stream;
 
 	if( !filename || !*filename )
 		return NULL;
@@ -712,18 +718,17 @@ stream_t *Stream_OpenWAV( const char *filename )
 	chunkSize = LittleLong( chunkSize );
 	if( chunkSize < 16 || FS_Read( file, header, 16 ) != 16 )
 		goto invalid;
-	int format = header[0] | ( header[1] << 8 );
-	int channels = header[2] | ( header[3] << 8 );
-	uint rate = (uint)header[4] | ( (uint)header[5] << 8 ) | ( (uint)header[6] << 16 ) | ( (uint)header[7] << 24 );
-	int blockAlign = header[12] | ( header[13] << 8 );
-	int bits = header[14] | ( header[15] << 8 );
+	format = header[0] | ( header[1] << 8 );
+	channels = header[2] | ( header[3] << 8 );
+	rate = (uint)header[4] | ( (uint)header[5] << 8 ) | ( (uint)header[6] << 16 ) | ( (uint)header[7] << 24 );
+	blockAlign = header[12] | ( header[13] << 8 );
+	bits = header[14] | ( header[15] << 8 );
 	if( ( channels != 1 && channels != 2 ) || !rate || rate > INT_MAX )
 		goto invalid;
 	if( format != 1 && format != 0x11 )
 		goto invalid;
 	if( format == 1 && ( ( bits != 8 && bits != 16 ) || blockAlign != channels * ( bits / 8 ) ))
 		goto invalid;
-	int blockSamples = 0;
 	if( format == 0x11 )
 	{
 		if( bits != 4 || blockAlign <= 4 * channels || chunkSize < 20 || FS_Read( file, header, 4 ) != 4 )
@@ -743,14 +748,14 @@ stream_t *Stream_OpenWAV( const char *filename )
 	if( !StreamFindNextChunk( file, "data", &last_chunk ) || FS_Read( file, &dataSize, 4 ) != 4 )
 		goto invalid;
 	dataSize = LittleLong( dataSize );
-	fs_offset_t dataOffset = FS_Tell( file );
-	fs_offset_t available = FS_FileLength( file ) - dataOffset;
+	dataOffset = FS_Tell( file );
+	available = FS_FileLength( file ) - dataOffset;
 	if( dataSize <= 0 || available <= 0 || dataOffset < 0 || dataOffset > INT_MAX )
 		goto invalid;
 	if( dataSize > available )
 		dataSize = available;
-	int width = format == 0x11 ? 2 : bits / 8;
-	uint64_t frames = dataSize / blockAlign;
+	width = format == 0x11 ? 2 : bits / 8;
+	frames = dataSize / blockAlign;
 	if( format == 0x11 )
 	{
 		frames *= blockSamples;
@@ -760,10 +765,10 @@ stream_t *Stream_OpenWAV( const char *filename )
 		if( factSamples )
 			frames = Q_min( frames, factSamples );
 	}
-	uint64_t decodedSize = frames * channels * width;
+	decodedSize = frames * channels * width;
 	if( !decodedSize || decodedSize > INT_MAX )
 		goto invalid;
-	stream_t *stream = Mem_Calloc( host.soundpool, sizeof( stream_t ));
+	stream = Mem_Calloc( host.soundpool, sizeof( stream_t ));
 	stream->file = file;
 	stream->size = decodedSize;
 	stream->buffsize = dataOffset;
