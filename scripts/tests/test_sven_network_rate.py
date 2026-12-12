@@ -1,5 +1,9 @@
 from pathlib import Path
+import hashlib
+import importlib.util
+import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -8,6 +12,28 @@ from test_sven_server_foundations import ROOT, function
 
 
 class NetworkRate(unittest.TestCase):
+    def test_receive_rate_preserves_project_default_and_saved_settings(self):
+        source = (ROOT / "engine/client/cl_main.c").read_text()
+        registration = re.search(r'CVAR_DEFINE_AUTO\(\s*rate,\s*"(\d+)"\s*,\s*([^;]+)\);', source)
+        self.assertIsNotNone(registration)
+        self.assertEqual(int(registration[1]), 25000)
+        self.assertIn("FCVAR_USERINFO", registration[2])
+        self.assertIn("FCVAR_ARCHIVE", registration[2])
+
+    @unittest.skipUnless((ROOT / "steam-refs/sven/hw.dll").is_file(), "Optional original engine required")
+    def test_original_engine_rate_record(self):
+        spec = importlib.util.spec_from_file_location("sven_server_inventory", ROOT / "scripts/sven_server_inventory.py")
+        inventory = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inventory)
+        path = ROOT / "steam-refs/sven/hw.dll"
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),
+                         "e3c7f374b70845fb6f45c05906e4b5fe3dc9f394ab37bb653501d3b6a3282596")
+        image = inventory.Image(path)
+        name, value, flags = struct.unpack("<III", image.read(0x1edf214, 12))
+        self.assertEqual(image.text(name), "rate")
+        self.assertEqual(image.text(value), "50000")
+        self.assertEqual(flags & 2, 2)
+
     @unittest.skipUnless(shutil.which("clang"), "clang required")
     def test_command_deadline_respects_cmdrate_at_high_fps(self):
         source = (ROOT / "engine/client/cl_main.c").read_text()

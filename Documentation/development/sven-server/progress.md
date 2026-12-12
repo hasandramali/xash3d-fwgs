@@ -1,18 +1,38 @@
 # Sven server rewrite: current progress
 
-Updated: 2026-12-11. Historical per-step build logs have been condensed.
+Updated: 2026-12-12. Historical per-step build logs have been condensed.
 This is a partial server rewrite, not a declaration that P0–P11 are complete.
 Server development resumed with F117 (2026-12-09): local inventory routing
 and single-player skill loading. Later client/engine fixes are documented
 separately. SevenKewp is an additional source reference, not a native oracle.
 
-Optional client follow-up (2026-12-10): scoreboard badge decoding is isolated
-from connection/authentication logic, with bounded authenticated records and
-no new crypto dependency. This does not implement a local server role backend
-or close the server roadmap. Native evidence, safety tests and remaining live
-validation are recorded in findings.md and validation.md.
+Optional scoreboard badges were removed at the user's request (2026-12-12).
+The engine decoder/native-object interface, client identity cache, badge icon
+loading/drawing and badge-only tests are deleted. Badge columns are removed;
+their space returns to player names. Historical badge research in findings.md
+and validation.md is no longer an implemented-feature claim. Server rewrite
+work remains paused.
+
+ClExtrasInfo stays registered as an intentionally ignored optional message so
+original servers do not become unconnectable. Both ScoreInfo readers still
+consume the original 20-byte role fields without storing them, and preserve
+the existing 22-byte local-server variant. Health, armor, scores, team routing,
+voice indicators and the local-player highlight are unchanged. New tests
+exercise both actual readers and verify decoder/rendering removal.
+
+Removal validation: all 248 regressions passed in 190.356 seconds. The
+Android ARM64 client linked in 12.423 seconds. Engine system.c and the four
+modified VGUI-enabled client translation units pass native syntax checks;
+existing unrelated compiler warnings remain. No device or iOS build was run.
 
 ## References and working tree
+
+Concurrent voice audit (2026-12-12): original hw.dll confirms rate=50000;
+the project default remains 25000 at the user's request, without overriding
+archived user settings. The brief default-rate increase was reverted.
+Four rate/pacing/native-record tests and client syntax checking pass. No log
+for the reported incident is present, so its root cause remains unconfirmed.
+See `../sven-network-limits.md`; codec and server behavior are unchanged.
 
 Client follow-up: cl_lw 1 canonical medkit placement collided with a registered
 custom melee weapon's server cell, hiding it from selection. The bounded HUD

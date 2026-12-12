@@ -113,3 +113,46 @@ sequence wraparound, the 63/64-frame age boundary, 1000-entity full/delta
 snapshots, models without geometry, signon baseline rejection, and malformed
 or truncated entity counts. These checks run with UndefinedBehaviorSanitizer.
 They do not replace an Android/iOS crowded-server performance test.
+
+## Concurrent voice review (2026-12-12)
+
+There is no engine.log in the current workspace for the new four/five-speaker
+ping report. A source review cannot attribute that incident to the device,
+Wi-Fi, the server or its route. In particular CPU-induced frame stalls,
+server choke and physical network latency must not be reported as one cause.
+
+The original hw.dll rate cvar record at 0x01edf214 was rechecked: name pointer
+0x01e66db0, default string pointer 0x01e66db8, value `50000`, flags 2.
+SHA-256 e3c7f374b70845fb6f45c05906e4b5fe3dc9f394ab37bb653501d3b6a3282596.
+The project default remains 25000 bytes/second at the user's request; the
+brief change to 50000 was reverted. Original-engine defaults are comparison
+data, not proof that a higher rate improves this connection. Existing archived
+settings and server rate caps are not overridden.
+Command/update frequencies and sound quality are unchanged.
+
+The local ReHLDS_Sven reference (not an original-source guarantee) shows
+SV_ParseVoiceData appending relayed voice to each recipient's unreliable
+datagram. SV_SendClientDatagram combines that with client/entity updates;
+Netchan_Transmit advances cleartime by total bytes divided by channel rate.
+Several speakers can therefore compete with world updates for the same
+budget. A low rate is a plausible contributor, not proof of the reported
+incident or a guarantee of lower RTT after raising it. Dropping decoded audio
+locally cannot recover bandwidth already used on the server-to-client link.
+Prioritizing world updates over relayed voice requires server-side scheduling;
+this client change neither implements nor guarantees that policy.
+
+Voice_ProcessGSData has bounded input/frame/sample processing and reuses a
+per-speaker Opus decoder initialized outside the normal receive path. Decoded
+audio uses a shared scratch buffer and bounded raw-channel rings. No obvious
+per-packet decoder creation or unbounded allocation was found in that path.
+This is not a measured performance result; no codec, buffering or scheduling
+changes are justified by the missing incident capture.
+
+Four network-rate tests pass, including the pinned native cvar record,
+registration flags, command pacing and actual runtime packet-entry behavior.
+The modified client translation unit passes native syntax checking with
+existing unrelated warnings. No full engine/mobile build or live five-speaker
+comparison was performed. For such a comparison capture `net_graph 3` and FPS
+under the same conditions before/after `rate 50000`; `voice_enable 0` can help
+isolate local decode/mix cost, but does not guarantee the server stops sending
+voice bytes. Its result is not a bandwidth-free control case.
