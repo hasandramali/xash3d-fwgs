@@ -1491,41 +1491,51 @@ class SteamAuthManager(private val ctx: Context) {
         val cached = cmDirectoryCache
         if (cached.isNotEmpty() && System.currentTimeMillis() - cmDirectoryCachedAt < TimeUnit.MINUTES.toMillis(30))
             return cached
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = URL("https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?maxcount=100")
-                .openConnection() as HttpURLConnection
-            connection.connectTimeout = 5_000
-            connection.readTimeout = 5_000
-            connection.setRequestProperty("User-Agent", "SvenClient/1.0")
-            val response = connection.inputStream.bufferedReader().use { it.readText() }
-            val servers = org.json.JSONObject(response)
-                .getJSONObject("response")
-                .getJSONArray("serverlist")
-            buildList {
-                for (index in 0 until servers.length()) {
-                    val server = servers.getJSONObject(index)
-                    if (server.optString("type") != "netfilter") continue
-                    val endpoint = server.optString("endPoint", server.optString("endpoint"))
-                    val separator = endpoint.lastIndexOf(':')
-                    if (separator <= 0) continue
-                    val host = endpoint.substring(0, separator).trim('[', ']')
-                    val port = endpoint.substring(separator + 1).toIntOrNull() ?: continue
-                    if (host.isNotBlank() && port in 1..65535) add(host to port)
-                }
-            }.also {
-                Log.i(TAG, "Steam Directory returned ${it.size} TCP CM servers")
-                if (it.isNotEmpty()) {
-                    cmDirectoryCache = it
+        val directories = listOf(
+            "https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=netfilter&maxcount=100",
+            "https://api.steampowered.com/ISteamDirectory/GetCMList/v1/?cellid=0"
+        )
+        for ((directoryIndex, address) in directories.withIndex()) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL(address).openConnection() as HttpURLConnection
+                connection.connectTimeout = 5_000
+                connection.readTimeout = 5_000
+                connection.setRequestProperty("User-Agent", "SvenClient/1.0")
+                val response = connection.inputStream.bufferedReader().use { it.readText() }
+                val servers = org.json.JSONObject(response)
+                    .getJSONObject("response")
+                    .getJSONArray("serverlist")
+                val endpoints = buildList {
+                    for (index in 0 until servers.length()) {
+                        val endpoint = if (directoryIndex == 0) {
+                            val server = servers.optJSONObject(index) ?: continue
+                            if (server.optString("type") != "netfilter") continue
+                            server.optString("endPoint").ifBlank { server.optString("endpoint") }
+                        } else {
+                            servers.opt(index) as? String ?: continue
+                        }
+                        val separator = endpoint.lastIndexOf(':')
+                        if (separator <= 0) continue
+                        val host = endpoint.substring(0, separator).trim('[', ']')
+                        val port = endpoint.substring(separator + 1).toIntOrNull() ?: continue
+                        if (host.isNotBlank() && port in 1..65535) add(host to port)
+                    }
+                }.distinct()
+                if (endpoints.isNotEmpty()) {
+                    Log.i(TAG, "Steam Directory returned ${endpoints.size} TCP CM servers")
+                    cmDirectoryCache = endpoints
                     cmDirectoryCachedAt = System.currentTimeMillis()
+                    return endpoints
                 }
+                Log.w(TAG, "Steam Directory returned no TCP CM servers; trying alternate directory")
+            } catch (e: Exception) {
+                Log.w(TAG, "Steam Directory lookup failed: ${e.message}")
+            } finally {
+                connection?.disconnect()
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Steam Directory lookup failed: ${e.message}")
-            emptyList()
-        } finally {
-            connection?.disconnect()
         }
+        return cached
     }
 
     private fun doHandshake() {

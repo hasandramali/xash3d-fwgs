@@ -1,6 +1,6 @@
 # Sven server rewrite: current progress
 
-Updated: 2026-12-12. Historical per-step build logs have been condensed.
+Updated: 2026-12-13. Historical per-step build logs have been condensed.
 This is a partial server rewrite, not a declaration that P0–P11 are complete.
 Server development resumed with F117 (2026-12-09): local inventory routing
 and single-player skill loading. Later client/engine fixes are documented
@@ -26,6 +26,14 @@ modified VGUI-enabled client translation units pass native syntax checks;
 existing unrelated compiler warnings remain. No device or iOS build was run.
 
 ## References and working tree
+
+Steam launcher follow-up (2026-12-13): xash_logs.txt shows an empty TCP CM
+directory followed by stale fallback-IP timeouts, before token logon. Both
+platforms now request netfilter explicitly and fall back to the official
+GetCMList endpoint when discovery fails/returns no TCP records. Three tests
+pass, including execution of the actual Android discovery under Kotlin/JVM;
+two live discovered CMs sent a Steam ChannelEncryptRequest. Account login and
+full mobile builds remain untested. See `../sven-cm-directory-recovery.md`.
 
 iOS build follow-up (2026-12-12): buildlog.txt stops in Stream_OpenWAV,
 where goto invalid bypasses initialized declarations and Apple Clang reports

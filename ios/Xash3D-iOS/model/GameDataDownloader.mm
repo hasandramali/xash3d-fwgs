@@ -124,44 +124,65 @@ static NSArray<NSString *> *CMDirectoryServers() {
         if (gCMDirectoryCache.count && svensteam::milliseconds() - gCMDirectoryCachedAt < 30ull * 60 * 1000)
             return gCMDirectoryCache;
     }
-    NSURL *url = [NSURL URLWithString:@"https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?maxcount=100"];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:5.0];
-    [request setValue:@"SvenClient-iOS" forHTTPHeaderField:@"User-Agent"];
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    __block NSData *responseData = nil;
-    __block NSError *requestError = nil;
-    NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *, NSError *error) {
-        responseData = data;
-        requestError = error;
-        dispatch_semaphore_signal(semaphore);
-    }];
-    [task resume];
-    if (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC))) {
-        [task cancel];
-        return @[];
-    }
-    if (requestError || !responseData) return @[];
-    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:responseData options:0 error:nil];
-    NSArray *records = [json[@"response"] isKindOfClass:NSDictionary.class] ? json[@"response"][@"serverlist"] : nil;
-    NSMutableArray<NSString *> *servers = [NSMutableArray array];
-    for (NSDictionary *record in records) {
-        if (![record isKindOfClass:NSDictionary.class] || ![record[@"type"] isEqual:@"netfilter"]) continue;
-        NSString *endpoint = record[@"endpoint"] ?: record[@"endPoint"];
-        if (![endpoint isKindOfClass:NSString.class]) continue;
-        NSRange separator = [endpoint rangeOfString:@":" options:NSBackwardsSearch];
-        if (separator.location == NSNotFound || separator.location == 0) continue;
-        NSString *host = [endpoint substringToIndex:separator.location];
-        NSInteger port = [[endpoint substringFromIndex:separator.location + 1] integerValue];
-        if (host.length && port > 0 && port <= 65535) [servers addObject:[NSString stringWithFormat:@"%@:%ld", host, (long)port]];
-    }
-    logToFile(@"Steam Directory returned %lu TCP CM servers", (unsigned long)servers.count);
-    if (servers.count) {
-        @synchronized ([GameDataDownloader class]) {
-            gCMDirectoryCache = [servers copy];
-            gCMDirectoryCachedAt = svensteam::milliseconds();
+    NSArray<NSString *> *directories = @[
+        @"https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=netfilter&maxcount=100",
+        @"https://api.steampowered.com/ISteamDirectory/GetCMList/v1/?cellid=0"
+    ];
+    for (NSUInteger directoryIndex = 0; directoryIndex < directories.count; ++directoryIndex) {
+        NSURL *url = [NSURL URLWithString:directories[directoryIndex]];
+        NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:5.0];
+        [request setValue:@"SvenClient-iOS" forHTTPHeaderField:@"User-Agent"];
+        dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+        __block NSData *responseData = nil;
+        __block NSError *requestError = nil;
+        NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            if ([response isKindOfClass:NSHTTPURLResponse.class] && ((NSHTTPURLResponse *)response).statusCode == 200)
+                responseData = data;
+            requestError = error;
+            dispatch_semaphore_signal(semaphore);
+        }];
+        [task resume];
+        if (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC))) {
+            [task cancel];
+            continue;
+        }
+        if (requestError || !responseData) continue;
+        id json = [NSJSONSerialization JSONObjectWithData:responseData options:0 error:nil];
+        if (![json isKindOfClass:NSDictionary.class]) continue;
+        id reply = json[@"response"];
+        if (![reply isKindOfClass:NSDictionary.class]) continue;
+        id records = reply[@"serverlist"];
+        if (![records isKindOfClass:NSArray.class]) continue;
+        NSMutableArray<NSString *> *servers = [NSMutableArray array];
+        for (id record in records) {
+            NSString *endpoint;
+            if (directoryIndex == 0) {
+                if (![record isKindOfClass:NSDictionary.class] || ![record[@"type"] isEqual:@"netfilter"]) continue;
+                endpoint = record[@"endpoint"] ?: record[@"endPoint"];
+            } else {
+                endpoint = record;
+            }
+            if (![endpoint isKindOfClass:NSString.class]) continue;
+            NSRange separator = [endpoint rangeOfString:@":" options:NSBackwardsSearch];
+            if (separator.location == NSNotFound || separator.location == 0) continue;
+            NSString *host = [endpoint substringToIndex:separator.location];
+            NSString *portText = [endpoint substringFromIndex:separator.location + 1];
+            if (!portText.length || [portText rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location != NSNotFound) continue;
+            NSInteger port = portText.integerValue;
+            if (host.length && port > 0 && port <= 65535 && ![servers containsObject:endpoint]) [servers addObject:endpoint];
+        }
+        if (servers.count) {
+            logToFile(@"Steam Directory returned %lu TCP CM servers", (unsigned long)servers.count);
+            @synchronized ([GameDataDownloader class]) {
+                gCMDirectoryCache = [servers copy];
+                gCMDirectoryCachedAt = svensteam::milliseconds();
+            }
+            return servers;
         }
     }
-    return servers;
+    @synchronized ([GameDataDownloader class]) {
+        return gCMDirectoryCache ?: @[];
+    }
 }
 
 static NSString *CMDefaultEndpoint() {
