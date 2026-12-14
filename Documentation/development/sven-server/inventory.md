@@ -22,6 +22,16 @@ runtime message IDs.
 
 ## Initial entity counts
 
+F130 adds the staged four-trace beam core and paired native/portable damage,
+armor, area, selection and timing comparisons. Secondary entry/state/water
+integration remains pending; neither shock-family factory is enabled.
+
+F129 adds the staged primary event/projectile/animation/timer/charge path and
+checked underwater secondary dispatch. Both native primary bodies now have
+execution coverage at controlled boundaries. Secondary discharge and arc
+damage/armor, living drop and prediction remain unfinished; neither factory
+is enabled. See findings.md and validation.md for safety deviations and limits.
+
 F128 connects priming/postframe presentation, idle decay/animation and guarded
 depletion/detachment to the staged class. New paired idle and virtual dispatch
 tests correct the random threshold and underwater secondary follow-up.
@@ -126,7 +136,7 @@ the time-based poison system.
 | weapon_9mmhandgun / weapon_glock, weapon_9mmAR / weapon_mp5 | Half-Life foundation plus selected Sven contracts | Complete reload/secondary/model/event comparison |
 | weapon_uzi / weapon_uziakimbo / ammo_uziclip | Single/dual server implementation and split-drop, F101–F106 | Perk/gold selection, prediction, full native world-drop policy |
 | weapon_minigun | Spin/fire/idle, heavy movement and tertiary subsets, F107–F110 | Native feature stack, prediction and world policy |
-| weapon_shockrifle | Research and helper cores, F111–F116 | Complete server weapon class and integration are absent |
+| weapon_shockrifle | Staged class, primary and private beam core, F127–F130 | Secondary entry/state/water integration, living drop, prediction and factory activation |
 | shock_beam | Projectile core, F112–F113 | Full shock-glow backend, save format and live collision comparison |
 | Shockrifle area/muzzle helpers | Implemented, F115–F116 | Weapon hookup; caller owns precache and persistent muzzle handles |
 | crowbar, shotgun, crossbow, rpg, gauss, egon, hornetgun | Half-Life foundations | Full Sven state/animation/damage/effect matrix |

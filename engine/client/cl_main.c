@@ -2187,6 +2187,7 @@ This is also called on Host_Error, so it shouldn't cause any errors
 void CL_Disconnect( void )
 {
 	CL_ClearGoldSrcConnectPacket();
+	CL_ResetSvenMessageProfile();
 	if( cls.state == ca_disconnected )
 	{
 		HTTP_CancelDownloads();

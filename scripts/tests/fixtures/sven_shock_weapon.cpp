@@ -30,6 +30,11 @@
 #define DAMAGE_NO 0
 #define CLASS_NONE 0
 #define MAX_ITEM_TYPES 6
+#define FEV_NOTHOST 1
+#define PLAYER_ATTACK1 5
+#define MOVETYPE_STEP 4
+#define MOVETYPE_FLY 5
+#define dont_ignore_monsters 0
 #define ARRAYSIZE(array) (sizeof(array)/sizeof(array[0]))
 #define Q_min(first,second) ((first)<(second)?(first):(second))
 #define Q_max(first,second) ((first)>(second)?(first):(second))
@@ -53,17 +58,31 @@ struct Vars{
     float dmg=0;
     int flags=0,viewmodel=99;
     unsigned weapons=1u<<28;
-    float nextthink=0,takedamage=1;
-    Vector origin={1.25f,-123.5f,70000};
+    float nextthink=0,takedamage=1,dmgtime=0,armorvalue=90,armortype=100;
+    int movetype=4;
+    Vector origin={1.25f,-123.5f,70000},v_angle={10,20,30},punchangle={1,2,3},angles,velocity;
+    edict_t *owner=nullptr;
+    int waterlevel=0;
 };
 typedef Vars entvars_t;
 struct edict_t{int free=0,serialnumber=1;Vars v;void *pvPrivateData=nullptr;};
+struct TraceResult{
+    int fAllSolid=0,fStartSolid=0;
+    float flFraction=1;
+    Vector vecEndPos;
+    edict_t *pHit=nullptr;
+};
 std::vector<std::unique_ptr<edict_t>> arena;
 struct CBaseEntity{
     Vars *pev;edict_t *entry;
     CBaseEntity(){arena.emplace_back(new edict_t);entry=arena.back().get();entry->pvPrivateData=this;
         pev=&entry->v;pev->home=entry;}
     virtual ~CBaseEntity(){entry->free=1;entry->serialnumber++;entry->pvPrivateData=nullptr;}
+    bool targetPlayer=false,targetAlive=true;
+    virtual BOOL IsPlayer();
+    virtual BOOL IsAlive(){return targetAlive;}
+    virtual Vector Center();
+    virtual void TraceAttack(Vars*,float,Vector,TraceResult*,int);
     edict_t *edict(){return entry;}
     int entindex(){return 7;}
     void SUB_Remove(){}
@@ -71,6 +90,7 @@ struct CBaseEntity{
     void SetThink(void (CBaseEntity::*callback)()){think=callback;}
     static CBaseEntity *Instance(edict_t *entry){return entry&&!entry->free?(CBaseEntity*)entry->pvPrivateData:nullptr;}
 };
+#define FNullEnt(entry) (!(entry))
 ACTUAL_HANDLES
 ACTUAL_VALID
 struct ItemInfo{
@@ -82,6 +102,25 @@ struct TYPEDESCRIPTION{size_t offset,size;int kind;};
 #define DEFINE_ARRAY(type,field,kind,count) DEFINE_FIELD(type,field,kind)
 std::function<void()> saveHook,restoreHook,addHook,deployHook,soundHook,removeHook,messageHook,precacheHook;
 std::function<void()> gunHook,damageHook,radiusHook,switchHook,detachHook,lowHook;
+std::function<void()> makeHook,eventHook,createHook,spawnHook,attackAnimationHook,secondaryHook;
+std::function<void()> traceHook,queryHook,centerHook,traceAttackHook,applyHook,areaHook,relationHook;
+int relationship=-1,clearCalls=0,applyCalls=0,beamEvents=0;
+std::vector<TraceResult> beamResults(4);
+std::vector<Vector> beamEnds;
+std::vector<float> beamDamage,areaStrengths;
+std::vector<CBaseEntity*> beamVictims;
+struct { CBaseEntity *pEntity=nullptr; } gMultiDamage;
+BOOL CBaseEntity::IsPlayer(){BOOL result=targetPlayer;if(queryHook)queryHook();return result;}
+Vector CBaseEntity::Center(){if(centerHook)centerHook();return {10,20,30};}
+void CBaseEntity::TraceAttack(Vars *attacker,float damage,Vector,TraceResult*,int flags){
+    assert(attacker&&flags==0x08000100);beamDamage.push_back(damage);beamVictims.push_back(this);gMultiDamage.pEntity=this;
+    if(traceAttackHook)traceAttackHook();
+}
+void ClearMultiDamage(){clearCalls++;gMultiDamage.pEntity=nullptr;}
+void ApplyMultiDamage(Vars *inflictor,Vars *attacker){assert(inflictor==attacker);applyCalls++;if(applyHook)applyHook();}
+int attackAnimations=0,secondaryCalls=0,spawnResult=0;
+bool failCreate=false;
+std::vector<std::unique_ptr<CBaseEntity>> projectiles;
 std::vector<std::string> combat;
 int baseFrames=0,lowEffects=0;
 std::vector<int> animations;
@@ -108,11 +147,14 @@ struct CBasePlayerWeapon;
 using CBasePlayerItem=CBasePlayerWeapon;
 struct CBasePlayer:CBaseEntity{
     int m_rgAmmo[32]={};float m_flNextAttack=0;
+    int m_iWeaponVolume=0,m_iWeaponFlash=0;
     CBasePlayerItem *m_pActiveItem=nullptr,*m_rgpPlayerItems[6]={};
     unsigned random_seed=17;
     bool alive=true;
     BOOL IsAlive(){return alive;}
+    int IRelationship(CBaseEntity*){if(relationHook)relationHook();return relationship;}
     Vector GetGunPosition(){if(gunHook)gunHook();return {100,200,300};}
+    void SetAnimation(int animation){assert(animation==5);attackAnimations++;if(attackAnimationHook)attackAnimationHook();}
     int TakeDamage(Vars *source,Vars *attacker,float damage,int flags){
         assert(source!=pev&&attacker==pev&&damage==33&&flags==0x08001100);
         combat.push_back("direct");if(damageHook)damageHook();return 1;
@@ -135,6 +177,7 @@ struct CBasePlayerWeapon:CBaseEntity{
     void FallInit(){fallCalls++;}
     void ItemPostFrame(){baseFrames++;}
     void SendWeaponAnim(int animation){animations.push_back(animation);}
+    virtual void SecondaryAttack(){secondaryCalls++;if(secondaryHook)secondaryHook();}
 };
 BOOL CBasePlayer::RemovePlayerItem(CBasePlayerItem *item,bool holster){
     assert(holster);
@@ -163,13 +206,45 @@ unsigned generation=1;
 unsigned SvenShockRifleEffectsGeneration(){return generation;}
 float armorRecharge=5;
 float CVAR_GET_FLOAT(const char *name){
+    if(std::string(name)=="sk_plr_shockrifle_beam")return 2;
     if(std::string(name)=="sk_shockroach_dmg_xpl_touch")return directDamage;
     if(std::string(name)=="sk_shockroach_dmg_xpl_splash")return splashDamage;
     assert(std::string(name)=="sk_plr_shockrifle_recharge");return armorRecharge;
 }
 float UTIL_SharedRandomFloat(unsigned seed,float minimum,float maximum){
-    assert(seed==17&&minimum==0&&maximum==1);return randomValue;
+    assert(seed==17);
+    if(minimum==10&&maximum==15)return 12;
+    assert(minimum==0&&maximum==1);return randomValue;
 }
+Vector madeAngles;
+void UTIL_MakeVectors(const Vector &angles){
+    madeAngles=angles;gpGlobals->v_forward={1,0,0};gpGlobals->v_right={0,-1,0};gpGlobals->v_up={0,0,1};
+    if(makeHook)makeHook();
+}
+Vector g_vecZero;
+int fireEvents=0;
+void PLAYBACK_EVENT_FULL(int flags,edict_t *owner,unsigned short event,float delay,const Vector &origin,
+                        const Vector &angles,float first,float second,int third,int fourth,int fifth,int sixth){
+    assert(flags==1&&owner&&event&&delay==0);
+    if(origin.x==0&&origin.y==0&&origin.z==0)beamEvents++;
+    else {assert(origin.x==116&&origin.y==192&&origin.z==288);fireEvents++;}
+    assert(angles.x==0&&angles.y==0&&angles.z==0&&first==0&&second==0&&third==0&&fourth==0&&fifth==0&&sixth==0);
+    if(eventHook)eventHook();
+}
+edict_t *CREATE_NAMED_ENTITY(const char *name){
+    assert(std::string(name)=="shock_beam");
+    if(createHook)createHook();
+    if(failCreate)return nullptr;
+    projectiles.emplace_back(new CBaseEntity);
+    return projectiles.back()->edict();
+}
+int DispatchSpawn(edict_t *entry){
+    assert(entry->v.owner&&entry->v.origin.x==116&&entry->v.origin.y==192&&entry->v.origin.z==288);
+    assert(entry->v.angles.x==-11&&entry->v.angles.y==22&&entry->v.angles.z==33);
+    if(spawnHook)spawnHook();return spawnResult;
+}
+void UTIL_Remove(CBaseEntity *entity){if(entity)entity->pev->flags|=FL_KILLME;}
+void REMOVE_ENTITY(edict_t *entry){entry->free=1;entry->serialnumber++;entry->pvPrivateData=nullptr;}
 void SvenShockRifleLowChargeEffects(CBasePlayerWeapon*){lowEffects++;if(lowHook)lowHook();}
 std::vector<std::string> models,sounds,entities,events;
 int PrecacheModel(const char *name){models.push_back(name);if(precacheHook)precacheHook();return models.size();}
@@ -178,7 +253,17 @@ int PrecacheSound(const char *name){sounds.push_back(name);return sounds.size();
 #define PRECACHE_SOUND(name) PrecacheSound(name)
 int PRECACHE_EVENT(int flags,const char *name){assert(flags==1);events.push_back(name);return events.size();}
 void UTIL_PrecacheOther(const char *name){entities.push_back(name);}
-void SvenPrecacheShockRifleEffects(){models.push_back("spark-models");}
+int SvenPrecacheShockRifleEffects(){models.push_back("spark-models");return 42;}
+void UTIL_TraceLine(const Vector &source,const Vector &end,int flags,edict_t *ignored,TraceResult *trace){
+    assert(source.x==100&&source.y==200&&source.z==300&&flags==0&&ignored);
+    assert(beamEnds.size()<4);*trace=beamResults[beamEnds.size()];beamEnds.push_back(end);
+    if(traceHook)traceHook();
+}
+edict_t *INDEXENT(int index){assert(index==0);return nullptr;}
+void SvenShockRifleAreaHit(CBasePlayerWeapon*,const Vector &center,edict_t *ignored,float damage,int sprite){
+    assert(center.x==10&&center.y==20&&center.z==30&&ignored&&sprite==42);
+    areaStrengths.push_back(damage);if(areaHook)areaHook();
+}
 void SET_MODEL(edict_t *entry,const char *name){entry->v.model=name;}
 void SvenRemoveShockRifleMuzzleSprites(EHANDLE (&handles)[4]){
     muzzleRemovals++;for(auto &handle:handles)handle.Set(nullptr);if(removeHook)removeHook();
@@ -191,7 +276,8 @@ int gmsgSRPrimed=51,gmsgSRPrimedOff=52,gmsgSRDetonate=53;
 std::vector<std::vector<int>> messages;
 void Begin(int destination,int message,const void*,Vars *target){assert(destination==1&&target);messages.push_back({message});}
 void Begin(int destination,int message,const Vector &origin){
-    assert(destination==4&&message==53&&origin.x==116&&origin.y==208&&origin.z==288);
+    Vector expected=Vector(100,200,300)+gpGlobals->v_forward*16-gpGlobals->v_up*12+gpGlobals->v_right*8;
+    assert(destination==4&&message==53&&origin.x==expected.x&&origin.y==expected.y&&origin.z==expected.z);
     messages.push_back({message});combat.push_back("visual");
 }
 #define MESSAGE_BEGIN(...) Begin(__VA_ARGS__)
@@ -201,6 +287,16 @@ void MessageEnd(){if(messageHook)messageHook();}
 #define MESSAGE_END() MessageEnd()
 ACTUAL_CORE
 void bind(CSvenShockRifle &weapon,CBasePlayer &player){assert(weapon.AddToPlayer(&player));}
+void setupBeam(CSvenShockRifle &weapon,CBasePlayer &owner){
+    weapon.Spawn();bind(weapon,owner);owner.m_pActiveItem=&weapon;owner.m_rgAmmo[3]=100;
+    weapon.m_flNextConsume=101;weapon.pev->dmgtime=99;weapon.m_flArmorRecharge=3.5f;weapon.m_iBeamState=1;
+    gpGlobals->time=100;gpGlobals->v_forward={1,0,0};gpGlobals->v_up={0,1,0};gpGlobals->v_right={0,0,1};
+    beamResults.assign(4,TraceResult{});beamEnds.clear();beamDamage.clear();beamVictims.clear();areaStrengths.clear();
+    clearCalls=applyCalls=0;relationship=-1;
+}
+void hitBeam(int index,CBaseEntity &target,float fraction=0.25f){
+    beamResults[index].pHit=target.edict();beamResults[index].flFraction=fraction;
+}
 int main(){
     CSvenShockRifle weapon;weapon.Spawn();CBasePlayer player;bind(weapon,player);
     assert(weapon.m_iId==28&&weapon.m_bExclusiveHold&&weapon.m_iDefaultAmmo==100&&weapon.m_iClip==-1);
@@ -377,4 +473,250 @@ int main(){
         gunHook=[&](){++generation;delete victim;arena[arena.size()-2].reset();};
         victim->Deplete();gunHook=nullptr;
     }
+    for(int reserve:{0,1,2,3,20,100})for(bool beam:{false,true}){
+        CSvenShockRifle candidate;candidate.Spawn();CBasePlayer owner;bind(candidate,owner);
+        owner.m_pActiveItem=&candidate;owner.m_rgAmmo[3]=reserve;candidate.m_iBeamState=beam;
+        candidate.m_flNextPrimaryAttack=candidate.m_flTimeWeaponIdle=0;
+        int beforeEvents=fireEvents,beforeAnimations=attackAnimations;
+        size_t beforeProjectiles=projectiles.size();
+        candidate.PrimaryAttack();
+        assert(!candidate.m_fPrimaryActive&&candidate.m_iBeamState==0);
+        assert(fireEvents==beforeEvents+(reserve>0)&&attackAnimations==beforeAnimations+(reserve>0));
+        assert(projectiles.size()==beforeProjectiles+(reserve>0));
+        assert(owner.m_rgAmmo[3]==Q_max(0,reserve-2));
+        if(reserve>0){
+            assert(owner.m_iWeaponVolume==200&&owner.m_iWeaponFlash==512);
+            assert(projectiles.back()->pev->velocity.x==2000&&projectiles.back()->pev->velocity.y==0);
+            assert(madeAngles.x==10&&madeAngles.y==20&&madeAngles.z==30);
+            if(reserve>2){assert(std::fabs(candidate.m_flNextPrimaryAttack-100.2f)<0.0001f);assert(candidate.m_flTimeWeaponIdle==112);}
+            else assert(candidate.m_fDepleted&&candidate.Owner()==nullptr);
+        }
+    }
+    for(int reserve:{0,1,20,21,100}){
+        CSvenShockRifle candidate;candidate.Spawn();CBasePlayer owner;bind(candidate,owner);
+        owner.m_pActiveItem=&candidate;owner.m_rgAmmo[3]=reserve;owner.pev->waterlevel=3;
+        int beforeEvents=fireEvents,beforeSecondary=secondaryCalls;
+        candidate.PrimaryAttack();
+        assert(owner.m_rgAmmo[3]==Q_max(0,reserve-20)&&fireEvents==beforeEvents);
+        assert(secondaryCalls==beforeSecondary+(reserve==0||reserve>20));
+        if(reserve==0||reserve>20)assert(candidate.m_flNextPrimaryAttack==100.5f);
+    }
+    for(int stage=0;stage<7;stage++){
+        auto *victim=new CSvenShockRifle;victim->Spawn();CBasePlayer owner;bind(*victim,owner);
+        owner.m_pActiveItem=victim;owner.m_rgAmmo[3]=100;
+        auto destroy=[&](){delete victim;};
+        if(stage==0)makeHook=destroy;
+        if(stage==1)gunHook=destroy;
+        if(stage==2)eventHook=destroy;
+        if(stage==3)createHook=destroy;
+        if(stage==4)spawnHook=destroy;
+        if(stage==5)attackAnimationHook=destroy;
+        if(stage==6){owner.pev->waterlevel=3;secondaryHook=destroy;}
+        victim->PrimaryAttack();
+        makeHook=gunHook=eventHook=createHook=spawnHook=attackAnimationHook=secondaryHook=nullptr;
+    }
+    for(int stage=0;stage<8;stage++){
+        CSvenShockRifle candidate;candidate.Spawn();CBasePlayer owner;bind(candidate,owner);
+        owner.m_pActiveItem=&candidate;owner.m_rgAmmo[3]=100;
+        int beforeEvents=fireEvents;
+        if(stage==0)failCreate=true;
+        if(stage==1)spawnResult=-1;
+        if(stage==2)spawnHook=[&](){projectiles.back().reset();};
+        if(stage==3)eventHook=[&](){candidate.PrimaryAttack();};
+        if(stage==4)spawnHook=[&](){++generation;projectiles.back().reset();};
+        if(stage==5)eventHook=[&](){owner.m_pActiveItem=nullptr;};
+        if(stage==6)spawnHook=[&](){projectiles.back()->edict()->serialnumber++;};
+        if(stage==7)spawnHook=[&](){projectiles.back()->edict()->pvPrivateData=&owner;};
+        candidate.PrimaryAttack();
+        failCreate=false;spawnResult=0;spawnHook=eventHook=nullptr;
+        assert(fireEvents==beforeEvents+1);
+        assert(owner.m_rgAmmo[3]==((stage==4||stage==5)?100:98));
+        if(stage!=4)assert(!candidate.m_fPrimaryActive);
+        if(stage==6||stage==7)assert(projectiles.back()->pev->velocity.x==0);
+    }
+    for(int stage=0;stage<6;stage++){
+        CSvenShockRifle candidate;candidate.Spawn();auto *owner=new CBasePlayer;bind(candidate,*owner);
+        owner->m_pActiveItem=&candidate;owner->m_rgAmmo[3]=100;
+        auto destroy=[&](){delete owner;};
+        if(stage==0)makeHook=destroy;
+        if(stage==1)gunHook=destroy;
+        if(stage==2)eventHook=destroy;
+        if(stage==3)createHook=destroy;
+        if(stage==4)spawnHook=destroy;
+        if(stage==5)attackAnimationHook=destroy;
+        candidate.PrimaryAttack();
+        makeHook=gunHook=eventHook=createHook=spawnHook=attackAnimationHook=nullptr;
+        assert(!candidate.m_fPrimaryActive&&candidate.Owner()==nullptr);
+    }
+    {
+        CSvenShockRifle candidate;candidate.Spawn();CSave save;CRestore restore;
+        assert(candidate.Save(save));candidate.m_fPrimaryActive=candidate.m_fBeamActive=TRUE;
+        assert(candidate.Restore(restore)&&!candidate.m_fPrimaryActive&&!candidate.m_fBeamActive);
+    }
+    for(int stage=0;stage<6;stage++){
+        CSvenShockRifle candidate;candidate.Spawn();CBasePlayer owner;bind(candidate,owner);
+        owner.m_pActiveItem=&candidate;owner.m_rgAmmo[3]=100;
+        int beforeEvents=fireEvents;
+        if(stage==0)owner.alive=false;
+        if(stage==1)owner.m_pActiveItem=nullptr;
+        if(stage==2)candidate.m_iPrimaryAmmoType=MAX_AMMO_SLOTS;
+        if(stage==3)owner.pev->v_angle.x=std::numeric_limits<float>::quiet_NaN();
+        if(stage==4)candidate.m_usFire=0;
+        if(stage==5)gpGlobals->time=std::numeric_limits<float>::infinity();
+        candidate.PrimaryAttack();
+        gpGlobals->time=100;
+        assert(fireEvents==beforeEvents&&owner.m_rgAmmo[3]==100&&!candidate.m_fPrimaryActive);
+    }
+    for(float deadline:{99.0f,100.0f,101.0f}){
+        CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);
+        candidate.m_flNextConsume=deadline;int beforeEvents=beamEvents;
+        candidate.FireBeam({100,200,300});
+        assert(beamEnds.size()==4&&beamDamage.empty()&&areaStrengths.empty()&&candidate.pev->dmgtime==99);
+        const Vector expected[4]={{1124,200,300},{1118.88f,200,198.112f},{1118.88f,200,401.888f},{1118.88f,301.888f,300}};
+        for(unsigned index=0;index<4;index++)for(unsigned axis=0;axis<3;axis++)
+            assert(std::fabs(beamEnds[index][axis]-expected[index][axis])<0.001f);
+        assert(owner.m_rgAmmo[3]==(deadline<=100?99:100));
+        assert(std::fabs(candidate.m_flNextConsume-(deadline<=100?100.08f:deadline))<0.0001f);
+        assert(beamEvents==beforeEvents+1&&!candidate.m_fBeamActive);
+    }
+    for(int count:{1,2,4}){
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity target;setupBeam(candidate,owner);
+        for(int index=0;index<count;index++)hitBeam(index,target);
+        candidate.FireBeam({100,200,300});
+        assert(beamDamage.size()==(size_t)count&&applyCalls==count&&clearCalls==count);
+        assert(beamDamage[0]==(count==1?8:count==2?6:2));
+        assert(areaStrengths==std::vector<float>({count==2?12.0f:8.0f}));
+        assert(std::fabs(candidate.pev->dmgtime-100.2f)<0.0001f);
+    }
+    {
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity targets[4];setupBeam(candidate,owner);
+        candidate.m_flDamageOverride=100;
+        for(int index=0;index<4;index++)hitBeam(index,targets[index]);
+        candidate.FireBeam({100,200,300});
+        assert(beamDamage==std::vector<float>({10,10,10,10}));
+        assert(areaStrengths==std::vector<float>({10,10,10,10}));
+    }
+    for(int firstMovement:{0,4})for(int secondMovement:{0,4,5}){
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity first,second;setupBeam(candidate,owner);
+        first.pev->movetype=firstMovement;second.pev->movetype=secondMovement;
+        hitBeam(0,first,0.1f);hitBeam(1,second,0.5f);
+        candidate.FireBeam({100,200,300});
+        if(firstMovement==0)assert(beamDamage==std::vector<float>({8}));
+        else assert(beamDamage==(secondMovement==0?std::vector<float>({8}):std::vector<float>({6,2})));
+    }
+    for(float deadline:{100.0f,101.0f}){
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity target;setupBeam(candidate,owner);
+        for(int index=0;index<4;index++)hitBeam(index,target);
+        candidate.pev->dmgtime=deadline;candidate.m_flNextConsume=100;
+        candidate.FireBeam({100,200,300});
+        assert(beamDamage.empty()&&areaStrengths.empty()&&owner.m_rgAmmo[3]==99&&candidate.pev->dmgtime==deadline);
+    }
+    for(float armor:{90.0f,99.0f,100.0f,101.0f})for(int count:{1,4}){
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity target;setupBeam(candidate,owner);
+        target.targetPlayer=true;target.pev->armorvalue=armor;
+        for(int index=0;index<count;index++)hitBeam(index,target);
+        candidate.FireBeam({100,200,300});
+        assert(beamDamage.empty()&&applyCalls==0&&clearCalls==count);
+        assert(target.pev->armorvalue==(armor<100?Q_min(armor+3.5f*count,100.0f):armor));
+        assert(areaStrengths==std::vector<float>({8}));
+    }
+    for(int relation:{-1,0,1})for(bool alive:{false,true}){
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity target;setupBeam(candidate,owner);
+        target.targetPlayer=true;target.targetAlive=alive;relationship=relation;hitBeam(0,target);
+        candidate.FireBeam({100,200,300});
+        assert(beamDamage.size()==(size_t)(!alive||relation>=0));
+    }
+    for(int stage=0;stage<7;stage++){
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity target;setupBeam(candidate,owner);hitBeam(0,target);
+        if(stage==0)target.pev->takedamage=0;
+        if(stage==1)beamResults[0].fAllSolid=1;
+        if(stage==2)beamResults[0].flFraction=std::numeric_limits<float>::quiet_NaN();
+        if(stage==3)beamResults[0].flFraction=-1;
+        if(stage==4)beamResults[0].flFraction=2;
+        if(stage==5)beamResults[0].vecEndPos.x=std::numeric_limits<float>::infinity();
+        if(stage==6)candidate.m_flDamageOverride=std::numeric_limits<float>::infinity();
+        candidate.FireBeam({100,200,300});
+        assert(beamDamage.empty()&&areaStrengths.empty());
+        assert(candidate.pev->dmgtime==((stage==0||stage==6)?100.2f:99));
+    }
+    for(int stage=0;stage<6;stage++){
+        auto *victim=new CSvenShockRifle;CBasePlayer owner;CBaseEntity target;setupBeam(*victim,owner);
+        hitBeam(0,target);target.targetPlayer=stage==2;
+        auto destroy=[&](){delete victim;};
+        if(stage==0)traceHook=destroy;
+        if(stage==1)queryHook=destroy;
+        if(stage==2)relationHook=destroy;
+        if(stage==3)traceAttackHook=destroy;
+        if(stage==4)applyHook=destroy;
+        if(stage==5)areaHook=destroy;
+        victim->FireBeam({100,200,300});
+        traceHook=queryHook=relationHook=traceAttackHook=applyHook=areaHook=nullptr;
+    }
+    for(int stage=0;stage<4;stage++){
+        CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);
+        auto *target=new CBaseEntity;hitBeam(0,*target);
+        if(stage==0)queryHook=[&](){delete target;};
+        if(stage==1)traceAttackHook=[&](){delete target;};
+        if(stage==2)applyHook=[&](){delete target;};
+        if(stage==3)centerHook=[&](){delete target;};
+        candidate.FireBeam({100,200,300});
+        queryHook=traceAttackHook=applyHook=centerHook=nullptr;
+        assert(areaStrengths.empty()&&!candidate.m_fBeamActive);
+    }
+    {
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity target;setupBeam(candidate,owner);hitBeam(0,target);
+        traceAttackHook=[&](){candidate.FireBeam({100,200,300});candidate.PrimaryAttack();};
+        candidate.FireBeam({100,200,300});traceAttackHook=nullptr;
+        assert(beamEnds.size()==4&&beamDamage==std::vector<float>({8})&&!candidate.m_fBeamActive);
+    }
+    {
+        auto *victim=new CSvenShockRifle;CBasePlayer owner;CBaseEntity target;setupBeam(*victim,owner);hitBeam(0,target);
+        traceHook=[&](){++generation;delete victim;arena[arena.size()-3].reset();};
+        victim->FireBeam({100,200,300});traceHook=nullptr;
+    }
+    {
+        CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);
+        owner.m_rgAmmo[3]=1;candidate.m_flNextConsume=100;
+        int beforeEvents=beamEvents;candidate.FireBeam({100,200,300});
+        assert(candidate.m_fDepleted&&candidate.Owner()==nullptr&&owner.m_rgAmmo[3]==0&&beamEvents==beforeEvents);
+    }
+    {
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity target,other;setupBeam(candidate,owner);hitBeam(0,target);
+        traceAttackHook=[&](){gMultiDamage.pEntity=&other;};candidate.FireBeam({100,200,300});traceAttackHook=nullptr;
+        assert(applyCalls==0&&beamDamage==std::vector<float>({8}));
+    }
+    for(int stage=0;stage<5;stage++){
+        CSvenShockRifle candidate;auto *owner=new CBasePlayer;CBaseEntity target;setupBeam(candidate,*owner);hitBeam(0,target);
+        target.targetPlayer=stage==2;
+        auto destroy=[&](){delete owner;};
+        if(stage==0)traceHook=destroy;
+        if(stage==1)queryHook=destroy;
+        if(stage==2)relationHook=destroy;
+        if(stage==3)traceAttackHook=destroy;
+        if(stage==4)applyHook=destroy;
+        candidate.FireBeam({100,200,300});
+        traceHook=queryHook=relationHook=traceAttackHook=applyHook=nullptr;
+        assert(!candidate.m_fBeamActive&&candidate.Owner()==nullptr);
+    }
+    for(int stage=0;stage<9;stage++){
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity target;setupBeam(candidate,owner);hitBeam(0,target);
+        int beforeEvents=beamEvents;
+        if(stage==0)owner.alive=false;
+        if(stage==1)owner.m_pActiveItem=nullptr;
+        if(stage==2)candidate.m_iPrimaryAmmoType=MAX_AMMO_SLOTS;
+        if(stage==3)candidate.m_usBeam=0;
+        if(stage==4)candidate.pev->dmgtime=std::numeric_limits<float>::quiet_NaN();
+        if(stage==5)candidate.m_flNextConsume=std::numeric_limits<float>::infinity();
+        if(stage==6)gpGlobals->v_right.x=std::numeric_limits<float>::quiet_NaN();
+        if(stage==8)candidate.m_iBeamState=0;
+        candidate.FireBeam(stage==7?Vector(std::numeric_limits<float>::infinity(),0,0):Vector(100,200,300));
+        assert(beamEnds.empty()&&beamDamage.empty()&&beamEvents==beforeEvents&&!candidate.m_fBeamActive);
+    }
+    {
+        CSvenShockRifle candidate;CBasePlayer owner;CBaseEntity target;setupBeam(candidate,owner);hitBeam(0,target);
+        int beforeEvents=beamEvents;
+        traceHook=[&](){candidate.Holster();};candidate.FireBeam({100,200,300});traceHook=nullptr;
+        assert(beamEnds.size()==1&&beamDamage.empty()&&beamEvents==beforeEvents&&!candidate.m_fBeamActive);
+    }
+    ACTUAL_BEAM_CASES
 }

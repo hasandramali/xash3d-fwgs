@@ -4,6 +4,68 @@ Historical per-slice run logs have been condensed. Tests and their fixtures
 remain the executable record; the snapshot retains pinned static evidence.
 Passing a build or extracted-method test is not a live compatibility result.
 
+## F130 — staged continuous-beam core
+
+`test_sven_server_shock_weapon.py` compiles the actual class, primary and new
+attack module with ASan/UBSan. Its paired-oracle test executes 21 cases in both
+original arc bodies, checks their mutual agreement, then compares the portable
+victim order, weighted damage, armor, area strength, clear/apply counts and
+damage/consumption deadlines against those outputs. Cases include mobile and
+nonmobile priority, later-index nonmobile selection, duplicate/allsolid hits,
+misses, map damage override, strict damage/equality consumption clocks, allied
+armor caps and dead/nonfriendly targets.
+
+An extra near-zero fraction case records the native ELF x87 versus PE SSE
+selection difference; portable float arithmetic is checked against PE for
+that explicit tie, rather than asserting both originals always agree.
+
+Additional actual-method scenarios cover nonfinite traces/basis/time/ammo,
+missing event registration, last-charge depletion, stale serial/private data,
+weapon/owner/target deletion during trace/query/relation/damage/apply/area
+callbacks, primary/beam reentry, and a different nested MultiDamage target.
+A map teardown frees the old weapon's edict during the trace callback. The
+new transient latch is excluded from saved fields and reset on Restore.
+
+The updated entry oracle checks volume 450 at the verified Windows +0x664
+field, not the previously unasserted +0x668 setup. Its existing water/state
+matrix confirms a five-charge cost on every FL_INWATER secondary call.
+
+There is no SecondaryAttack override or factory activation in this slice.
+Tests control damage/area/event boundaries; full world combat, native save
+format, client prediction and mobile gameplay parity remain unverified.
+
+Final validation: **257 regressions pass in 199.309 seconds**. The final
+actual-class/paired-oracle group passes three tests in 15.521 seconds; nine
+native arc/entry tests pass in 1.664 seconds, and two area/muzzle helper tests
+pass in 6.836 seconds. The ARM64 server links successfully (5.584 seconds
+initially, 1.078 seconds for the final incremental build). Existing unrelated
+compiler warnings remain; no live ARMv7/iOS or full-world comparison was run.
+
+## F129 — staged shockrifle primary
+
+`test_sven_server_shock_primary_native.py` executes the pinned Windows primary
+body over 24 cases: six reserves, two water levels and two beam states. It
+controls event/factory/animation/clock/RNG/secondary/stop/depletion boundaries,
+checks exact event arguments, projectile origin/angles/velocity, charge cost
+and timers. The existing Linux primary oracle remains independent and passes
+the same normal versus water contract at its stated seven scenarios.
+
+The extended `sven_shock_weapon.cpp` fixture compiles the actual class with
+ASan/UBSan, real EHANDLE and validity methods. It checks dry-fire/depletion,
+water charge/virtual-dispatch boundaries, missing event registration, invalid
+ammo/angles/time, dead or inactive owners, reentry, factory failure, rejected
+Spawn, projectile destruction, owner changes, and weapon deletion at seven
+attack callback boundaries. The water secondary boundary is deliberately
+controlled: no complete secondary gameplay or client prediction is tested.
+
+The class stays unregistered. No live/mobile/ARMv7/iOS equivalence is claimed.
+
+Final validation: **256 regressions pass in 233.349 seconds**. The final
+actual-class sanitizer group passes two tests in 6.481 seconds and the
+Windows primary oracle passes in 0.094 seconds. The ARM64 server target
+linked successfully after 124 build tasks (65.171 seconds); the final cached
+build check passes in 0.537 seconds. Existing unrelated warnings remain.
+
 ## F128 — staged shockrifle postframe, idle and depletion
 
 `test_sven_server_shock_idle_native.py` executes both original idle bodies

@@ -80,6 +80,35 @@ must match GUID/age or debuglink/build identity before use.
 
 ### Metadata, charge and primary
 
+F129 resumes the staged weapon with primary integration. References remain
+the pinned server hashes above. Disassembly of ELF 0x004df0a8..0x004df487
+and PE 0x10243e60..0x102442c1 agrees with the existing Linux boundary test;
+the new Windows test executes 24 reserve/water/beam combinations.
+
+Both send an event with flags 1, the runtime fire-event index, computed muzzle
+origin, zero angles and zero event parameters, then create shock_beam and set
+velocity to the forward basis times 2000. Player animation is 5 (local
+PLAYER_ATTACK1), weapon volume/flash are 200/512, next primary is now+0.2,
+idle is now+sharedRandom(seed,10,15), and charge cost is 2. View angles alone
+feed engine MakeVectors (ELF 0x005461ba -> engine slot 0x4c; PE 0x10266430
+-> pointer 0x104f9d1c). Projectile angles add punch, then invert pitch.
+The muzzle arithmetic is forward*16 - up*12 + right*8 under the portable
+globalvars ABI. The two native tests deliberately control the basis and
+factory; they do not prove live projectile collision or damage parity.
+
+The portable creation path uses an edict/EHANDLE before DispatchSpawn instead
+of trusting CBaseEntity::Create's raw post-Spawn pointer. It checks lifecycle
+generation before wrapping a factory result, serial/private identity after
+Spawn, and removes rejected Spawns. Allocation failure cannot crash a null
+projectile; the remaining pose/timer/charge path still completes. Reentrant
+primary calls are blocked by a transient latch. Map teardown/deletion/owner
+changes stop further weapon/player access. Unlike native's unchecked water
+tail, depletion that detaches/removes the weapon prevents secondary dispatch.
+
+The class is still not registered: underwater secondary effects and the
+continuous attack are not implemented by this slice. No placeholder secondary
+override was added and no native-weapon completeness claim is made.
+
 Verified metadata: ID 28, ammo `shock charges`, maximum 100, clip -1,
 HUD slot 9/position 0, flags 6, weight 25.
 `events/shockrifle.sc` and `events/shockriflebeam.sc` are separate runtime
@@ -130,6 +159,42 @@ WRITE_COORD path. Message formats are retained in protocol.md.
 
 ### Four-trace secondary: F114
 
+F130 implements the private portable beam core in
+`dlls/sven_shockrifle_attack.cpp`, without a factory or secondary override.
+The paired oracle executes the pinned ELF 0x004de4dc and PE 0x10244600
+bodies with controlled engine/combat boundaries; the actual portable class
+matches their target/damage/armor/area/timer outputs across 21 cases under
+ASan/UBSan. The coefficients read from ELF 0x008fa360 and PE 0x1043a184
+are identical: (1,0,0), (.995,-.0995,0), (.995,.0995,0), (.995,0,.0995),
+in forward/right/up order. Directions are not renormalized.
+
+Preserve the native ascending-index redistribution operation: zero a
+nonmobile trace's weight, then increment the selected trace. If a later
+nonmobile trace is selected, its own zeroing discards previous increments.
+One nonmobile hit in index 3 therefore receives weight 1, not 4. Both original
+bodies agree. The implementation and paired comparisons preserve this edge
+rather than silently replacing it with a total-weight-conserving formula.
+Duplicate-hit area strength counts matching raw trace hit edicts, including
+an allsolid duplicate; direct damage still skips that trace's zero weight.
+
+A separate near-zero fraction probe (2e-8 versus 1e-8) exposes a reference-body
+difference with the fixture's FPCW=0x37f: ELF x87 chooses the second mobile
+target (damage 2,6), while PE
+SSE rounds both `1024-(1-fraction)*1024` distances to zero and keeps the first
+(damage 6,2). Portable float arithmetic retains that expression and matches
+the PE result in the ARM64 sanitizer fixture. The 21-case paired comparison
+does not imply bit-identical Linux/Windows behavior at all floating boundaries.
+Full original-runtime FPU setup and release-compiler contraction are not tested.
+
+The portable loop captures serial/private identity before later trace or
+combat callbacks, snapshots the basis, bounds all local arrays at four, and
+never dereferences old-map handles after a generation change. Invalid numeric
+traces, missing registrations and stale entities fail safely. Depletion skips
+the native unchecked event tail after owner detachment. A foreign MultiDamage
+accumulator is not applied as this target's damage; this is not full nested
+combat rollback. Area damage and muzzle startup are separately tested helpers,
+not assumed equivalent just because the beam-core boundary matches.
+
 The trace/damage helper is Linux `0x004de4dc` /
 Windows `0x10244600`; secondary entry is `0x004df488` /
 `0x102442d0`.
@@ -140,8 +205,9 @@ number of hits. Each processed trace independently clears/applies MultiDamage.
 The same entity can receive four TraceAttack calls.
 
 The friendly living-player branch adds an increment to armor up to armortype,
-without multiplying that increment by trace weight. The native increment field's
-initialization/policy is unresolved; do not replace it with a guessed constant.
+without multiplying that increment by trace weight. F120 resolved the native
+increment's world initialization to sk_plr_shockrifle_recharge clamped to 0..20;
+the staged weapon caches that value rather than guessing a constant.
 The IsPlayer slot interpretation is a strong inference; IsAlive behavior was
 verified. This branch is not health healing.
 
@@ -156,7 +222,10 @@ TraceAttack totaling 8. This helper is not merely cosmetic or a direct-damage su
 
 Initial secondary entry plays startup sounds, creates muzzle effects and enters
 state 1; it does not immediately perform the arc attack. FL_INWATER consumes
-another 5 charge on entry, separately from primary's underwater discharge.
+another 5 charge on every secondary invocation, including state-1 continuation,
+separately from primary's underwater discharge and the timed one-charge cost.
+F130 corrects the entry oracle's Windows weapon-volume offset to +0x664 and
+asserts value 450 in both originals; +0x668 was an unasserted test setup error.
 Linux passes a forward vector while Windows passes aim angles to the entry
 helper; the actual arc helper derives directions from global basis vectors,
 so the test must not assume these arguments are identical.

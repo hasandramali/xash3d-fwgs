@@ -6826,9 +6826,9 @@
     "local_core": {
       "source": "dlls/sven_shockrifle.cpp",
       "factory_registered": false,
-      "implemented": ["world spawn/resources/metadata", "exclusive hold flag", "checked owner binding", "charge arithmetic/depletion transition result", "strict single-step low-charge decay", "deploy", "holster/beam cleanup", "remove cleanup", "own save fields", "primed postframe effects", "idle decay/animation", "idempotent depletion explosion/detach"],
-      "pending": ["primary projectile firing", "secondary four-trace damage/armor", "roach conversion/drop", "complete prediction contract", "live save/load"],
-      "charge_api": "SpendCharges/DecayCharge return a depletion transition; WeaponIdle and empty ItemPostFrame execute guarded Deplete; attack callers remain pending",
+      "implemented": ["world spawn/resources/metadata", "exclusive hold flag", "checked owner binding", "charge arithmetic/depletion transition result", "strict single-step low-charge decay", "deploy", "holster/beam cleanup", "remove cleanup", "own save fields", "primed postframe effects", "idle decay/animation", "idempotent depletion explosion/detach", "primary projectile firing and guarded underwater secondary dispatch", "four-trace beam damage/armor/area/consumption core"],
+      "pending": ["secondary startup/continuation and underwater discharge integration", "roach conversion/drop", "complete prediction contract", "live save/load"],
+      "charge_api": "SpendCharges/DecayCharge return a depletion transition; WeaponIdle, empty ItemPostFrame, primary and beam core execute guarded Deplete; secondary entry remains pending",
       "recharge_cvar_meaning": "cached 0..20 armor increment used by secondary; not ammo regeneration"
     },
     "idle_contract": {
@@ -6998,7 +6998,8 @@
       ]
     },
     "secondary_contract": {
-      "status": "both native entry and four-trace helper bodies executed with controlled engine/combat/area-hit boundaries; local weapon pending",
+      "status": "paired native entry/arc oracle and portable beam core tested; staged secondary entry and registered weapon pending",
+      "portable_helper": "dlls/sven_shockrifle_attack.cpp: FireBeam/TraceBeams, private staged core without a factory or secondary override",
       "entries": {
         "server.so": "0x004df488",
         "server.dll": "0x102442d0"
@@ -7035,6 +7036,7 @@
           0.09950000047683716
         ]
       ],
+      "basis_order": ["forward", "right", "up"],
       "damage_cvar": "sk_plr_shockrifle_beam",
       "damage_interval": 0.2,
       "damage_gate": "now > weapon dmgtime; skipped for no selected trace",
@@ -7042,8 +7044,9 @@
       "consume_cost": 1,
       "consume_gate": "now >= next consume; one charge per invocation, even without a hit",
       "water_entry_cost": 5,
-      "water_entry_gate": "owner FL_INWATER; separate from timed arc consumption",
+      "water_entry_gate": "owner FL_INWATER on every secondary invocation, including continuation; separate from timed arc consumption",
       "selection": "prefer hit MOVETYPE_STEP/FLY, then nearest fraction; transfer non-STEP/FLY or missed arc weights to selected trace",
+      "selection_order": "zero each nonmobile weight then increment selected, in ascending trace order; selecting a later nonmobile trace can discard earlier increments",
       "damage": "skill * arc weight, or positive map override / 10 * arc weight; no division by number of hits",
       "armor": "target query slots +0xdc and +0xc0 true and owner relationship negative: add weapon armor increment per processed trace up to armortype",
       "area_strength": "one call per hit entity; current trace weighted damage * number of traces sharing that entity; see separately tested area_hit_contract",
@@ -7206,12 +7209,13 @@
       "entry": "0x004df0a8",
       "charge_cost": 2,
       "underwater_cost": 20,
+      "windows_entry": "0x10243e60",
       "underwater_followup": "virtual secondary attack: ELF slot 0x264 -> 0x004df488, PE slot 0x260 -> 0x102442d0; the separate secondary water cost is not executed by the isolated primary test",
       "delay": 0.2,
       "underwater_delay": 0.5,
       "projectile": "shock_beam",
       "velocity": 2000,
-      "origin": "gun position + globals[0x28] * 16 - globals[0x34] * 12 + globals[0x40] * 8; basis names pending",
+      "origin": "gun position + globals[0x28] * 16 - globals[0x34] * 12 + globals[0x40] * 8; portable ABI: forward * 16 - up * 12 + right * 8",
       "limits": "event/create/animation/random/clock/beam-stop/depletion/discharge boundaries controlled; projectile collision and damage not executed"
     },
     "precache": {

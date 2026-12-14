@@ -278,7 +278,7 @@ class ShockArcsNative(unittest.TestCase):
 
         for binary, entry, owner_offset, ammo_offset, ammo_base, state_offset, timer_offset, volume_offset, gun_slot, empty_slot, vectors, create, arcs, stop_beam, depletion, sound in (
                 ("server.so", 0x4df488, 0x1b4, 0x1f8, 0x924, 0x268, 0x26c, 0x674, 0x2ec, 0x24c, 0x5461ba, 0x4dd2fc, 0x4de4dc, 0x4dd5fe, 0x4ddfe4, 0x4eb726),
-                ("server.dll", 0x102442d0, 0x1a4, 0x1ec, 0x918, 0x25c, 0x260, 0x668, 0x2e8, 0x248, 0x10266430, 0x102452c0, 0x10244600, 0x102451b0, 0x10245ff0, 0x1023ede0)):
+                ("server.dll", 0x102442d0, 0x1a4, 0x1ec, 0x918, 0x25c, 0x260, 0x664, 0x2e8, 0x248, 0x10266430, 0x102452c0, 0x10244600, 0x102451b0, 0x10245ff0, 0x1023ede0)):
             windows = binary.endswith("dll")
             machine, image = self.machine(binary)
             weapon, variables, owner, owner_vars, owner_edict = (0x20001000, 0x20002000, 0x20003000, 0x20004000, 0x20005000)
@@ -371,6 +371,8 @@ class ShockArcsNative(unittest.TestCase):
                     self.assertEqual(struct.unpack("<f", machine.mem_read(weapon + timer_offset, 4))[0], 100 if started else 0)
                     self.assertAlmostEqual(struct.unpack("<f", machine.mem_read(variables + 0x1e4, 4))[0],
                                            100.2 if started else 0, places=4)
+                    self.assertEqual(struct.unpack("<I", machine.mem_read(owner + volume_offset, 4))[0],
+                                     450 if started or state == 1 else 0)
 
 
 if __name__ == "__main__":

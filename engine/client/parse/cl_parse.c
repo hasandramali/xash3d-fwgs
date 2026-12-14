@@ -1593,7 +1593,8 @@ static void CL_RegisterUserMessage( sizebuf_t *msg, connprotocol_t proto )
 	}
 	else pszName = MSG_ReadString( msg );
 
-	CL_LinkUserMessage( pszName, svc_num, size );
+	if( !MSG_CheckOverflow( msg ))
+		CL_LinkUserMessage( pszName, svc_num, size );
 }
 
 /*
@@ -2596,7 +2597,11 @@ void CL_ParseUserMessage( sizebuf_t *msg, int svc_num, connprotocol_t proto )
 					Con_Printf( "USRMSG-SKIP: svc_num=78 (Sven ResetHUD routed to inventory)\n" );
 				return;
 			}
-			case 67: case 71: case 91:   // Flashlight, Battery, HideHUD
+			case 91:
+				for( int k = 0; k < CL_SvenUserMessageSize( "HideHUD", 2 ); k++ )
+					MSG_ReadByte( msg );
+				return;
+			case 67: case 71:            // Flashlight, Battery
 			case 98:                     // Spectator (ToggleElem 138 is VARIABLE on
 			                             // live Sven 5.0: u16 len + payload pairs like
 			                             // weapon records [u16 id][classname z]; a captured
@@ -2679,11 +2684,11 @@ void CL_ParseUserMessage( sizebuf_t *msg, int svc_num, connprotocol_t proto )
 				for( int k = 0; k < 14; k++ )
 					MSG_ReadByte( msg );
 				return;
-			case 83: // ScoreInfo (Sven registered size 20, not the HL1 9)
-				for( int k = 0; k < 20; k++ )
+			case 83:
+				for( int k = 0; k < CL_SvenUserMessageSize( "ScoreInfo", 20 ); k++ )
 					MSG_ReadByte( msg );
 				if( Cvar_VariableInteger( "cl_goldsrc_debug" ) >= 1 )
-					Con_Printf( "USRMSG-SKIP: svc_num=%d (Sven fixed 20-byte msg)\n", svc_num );
+					Con_Printf( "USRMSG-SKIP: svc_num=%d (Sven ScoreInfo)\n", svc_num );
 				return;
 			case 128:                    // Fog
 				for( int k = 0; k < 24; k++ )
@@ -2973,6 +2978,8 @@ qboolean CL_ParseCommonHLMessage( sizebuf_t *msg, connprotocol_t proto, int svc_
 		break;
 	case svc_print:
 		s = MSG_ReadString( msg );
+		if( proto == PROTO_GOLDSRC && cls.signon == 0 && !MSG_CheckOverflow( msg ))
+			CL_SetSvenServerBanner( s );
 		if( !Q_strcmp( s, "Classic mode is not supported on this map." ) ||
 		    !Q_strcmp( s, "Classic mode is not supported on this map.\n" ) ||
 		    !Q_strcmp( s, "Survival mode is not supported on this map." ) ||
@@ -3048,21 +3055,7 @@ qboolean CL_ParseCommonHLMessage( sizebuf_t *msg, connprotocol_t proto, int svc_
 		CL_ParseAddAngle( msg );
 		break;
 	case svc_usermessage:
-		if( proto == PROTO_GOLDSRC && cl_sven_proto )
-		{
-			// Sven Co-op svc_newusermsg: [byte idx][byte size][16-byte message hash].
-			// Sven normally ships its usermsg table with client.dll and does not send
-			// registrations, but consume the native layout if one appears so the
-			// reliable stream stays aligned (hw.dll 0x1D2CA60: BYTE, BYTE, 4x LONG).
-			byte usermsg_hash[16];
-			MSG_ReadByte( msg );
-			MSG_ReadByte( msg );
-			MSG_ReadBytes( msg, usermsg_hash, sizeof( usermsg_hash ), sizeof( usermsg_hash ));
-		}
-		else
-		{
-			CL_RegisterUserMessage( msg, proto );
-		}
+		CL_RegisterUserMessage( msg, proto );
 		break;
 	case svc_choke:
 		cl.frames[cls.netchan.incoming_sequence & CL_UPDATE_MASK].choked = true;

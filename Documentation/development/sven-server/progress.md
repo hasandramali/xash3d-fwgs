@@ -1,6 +1,17 @@
 # Sven server rewrite: current progress
 
-Updated: 2026-12-13. Historical per-step build logs have been condensed.
+Server work is paused at the user's request (2026-12-14). The current
+client-only regression is documented in
+`../sven-message-version-compatibility.md`: a remote 5.25 server's one-byte
+HideHUD was framed as the pinned 5.26 two-byte format, consuming camera view
+commands; its ScoreInfo also uses the existing 22-byte variant. The engine
+now selects the known pre-signon profile and honors explicit native message
+registrations. This does not change staged server weapon work below.
+Validation: all 259 regressions passed in 228.363 seconds; the Android ARM64
+client linked and all three modified engine units passed syntax checks.
+Remote controller exit still requires a device test with the new build.
+
+Updated: 2026-12-14. Historical per-step build logs have been condensed.
 This is a partial server rewrite, not a declaration that P0–P11 are complete.
 Server development resumed with F117 (2026-12-09): local inventory routing
 and single-player skill loading. Later client/engine fixes are documented
@@ -11,7 +22,7 @@ The engine decoder/native-object interface, client identity cache, badge icon
 loading/drawing and badge-only tests are deleted. Badge columns are removed;
 their space returns to player names. Historical badge research in findings.md
 and validation.md is no longer an implemented-feature claim. Server rewrite
-work remains paused.
+work resumed with F129 below after the client follow-ups.
 
 ClExtrasInfo stays registered as an intentionally ignored optional message so
 original servers do not become unconnectable. Both ScoreInfo readers still
@@ -113,7 +124,69 @@ No cooldown, decal budget or remote-server behavior was changed.
 These entries describe tested subsets only. Existing Half-Life classes and
 client prediction code do not establish Sven server feature completeness.
 
-## Latest slice: F128, shockrifle priming, idle and depletion integration
+## Latest slice: F130, bounded shockrifle continuous-beam core
+
+- Added private FireBeam/TraceBeams methods in the feature-specific server
+  attack module. The core performs four fixed traces, native target selection
+  and ordered weight redistribution, independent damage/consumption clocks,
+  direct damage or friendly-player armor, coalesced area effects and the beam
+  event. It does not allocate per frame or precache during an attack.
+- The effects precache helper returns its existing lightning sprite index;
+  the weapon caches it during Precache, without another model search. New
+  attack-latch state is transient and reset on Spawn/Restore.
+- The actual portable methods match both original arc bodies for 21 selected
+  cases, including allsolid duplicate hits and the native order-dependent
+  nonmobile selection edge. Those comparisons control trace/damage/area/event
+  boundaries, rather than running full native combat or world physics.
+- Added bounded input checks, identity/serial and generation guards, mutual
+  primary/beam reentry prevention, and no ApplyMultiDamage against an accumulator
+  replaced by a nested callback. Complete arbitrary nested damage isolation
+  remains a shared-combat limitation, not solved by this weapon helper.
+- The entry oracle now verifies weapon volume 450 at the correct Windows
+  player offset. FL_INWATER consumes five on every secondary invocation,
+  including continuation; the earlier description as startup-only was wrong.
+- The core is not connected to a SecondaryAttack override yet. Startup sounds,
+  muzzle/state entry, continuation and water dispatch integration come next;
+  living drop, prediction and factory activation remain later work. No client,
+  engine, launcher or GitLab edits accompany this slice.
+- Validation: all 257 regressions pass in 199.309 seconds. The final focused
+  actual-class and paired-oracle group passes three tests in 15.521 seconds;
+  the nine native arc/entry tests pass in 1.664 seconds and the two effect
+  helper tests pass in 6.836 seconds. The ARM64 server linked successfully
+  (initial build 5.584 seconds; final incremental build 1.078 seconds).
+  No live device, ARMv7 or iOS build/gameplay comparison was run.
+
+## Previous slice: F129, shockrifle primary projectile integration
+
+Server work resumed on 2026-12-13 after the separately requested GitLab sync.
+Only the main checkout is changed by this slice; the GitLab copy and stable
+client/engine remain unchanged.
+
+- Added the staged weapon's primary event, checked shock_beam creation,
+  view/punch-angle presentation, velocity 2000, player attack pose, 0.2-second
+  attack delay, shared-random 10..15-second idle and two-charge consumption.
+- Extended the native oracle to Windows PrimaryAttack at 0x10243e60, alongside
+  the existing Linux 0x004df0a8 test. Its 24 cases check event/create/animation
+  ordering, charge thresholds, beam stop, projectile angles and water dispatch.
+- The origin follows forward*16 - up*12 + right*8, not the conventional
+  forward/right/up muzzle formula. Native view angles build the basis without
+  punch; only projectile angles add punch and negate pitch.
+- Guarded allocation, Spawn rejection, projectile deletion/reuse, ownership
+  loss, reentry and map teardown. The attack-in-progress latch is transient,
+  not serialized. Depleted/removed weapons do not continue a secondary call.
+- Underwater primary consumes 20 and dispatches SecondaryAttack before its
+  0.5-second delay. That secondary implementation is still pending; the class
+  stays unregistered and is not presented as a playable complete weapon.
+- Next bounded work: secondary entry/continuous four-trace damage and armor
+  integration, then living drop/conversion and factory activation only after
+  those dependencies pass.
+- Validation: all 256 regressions pass in 233.349 seconds. The final actual
+  class sanitizer fixture passes two tests in 6.481 seconds; the final Windows
+  primary oracle passes in 0.094 seconds. ARM64 server linking passed after
+  rebuilding 124 tasks (65.171 seconds), with the final incremental check
+  passing in 0.537 seconds. No live/device, ARMv7 or iOS build was run.
+
+## Previous slice: F128, shockrifle priming, idle and depletion integration
 
 - Connected the staged class to native-shaped postframe priming and existing
   low-charge presentation. The five-byte message contains owner index and

@@ -3222,6 +3222,47 @@ void CL_DrawHUD( int state )
 	hud_trace_drawing = false;
 }
 
+static qboolean svenLegacyMessages;
+
+void CL_ResetSvenMessageProfile( void )
+{
+	svenLegacyMessages = false;
+}
+
+void CL_SetSvenServerBanner( const char *text )
+{
+	static const char prefix[] = "Sven Co-op 5.";
+	int minor = 0, digits = 0;
+	if( !text )
+		return;
+	while( *text == '\r' || *text == '\n' )
+		++text;
+	if( Q_strncmp( text, prefix, sizeof( prefix ) - 1 ))
+		return;
+	text += sizeof( prefix ) - 1;
+	while( *text >= '0' && *text <= '9' && digits < 2 )
+	{
+		minor = minor * 10 + *text++ - '0';
+		++digits;
+	}
+	if( !digits || ( *text && *text != '\r' && *text != '\n' && *text != ' ' ))
+		return;
+	if( minor == 25 || minor >= 26 )
+		svenLegacyMessages = minor == 25;
+}
+
+int CL_SvenUserMessageSize( const char *name, int size )
+{
+	if( svenLegacyMessages )
+	{
+		if( !Q_strcmp( name, "HideHUD" ))
+			return 1;
+		if( !Q_strcmp( name, "ScoreInfo" ))
+			return 22;
+	}
+	return size;
+}
+
 static const struct { const char *name; int number; int size; } svenUsrMsgs[] =
 {
 	{ "SelAmmo", 64, 4 }, { "CurWeapon", 65, -1 },
@@ -3263,7 +3304,8 @@ void CL_RestoreSvenUserMessages( void )
 	for( int index = 0; index < MAX_USER_MESSAGES; index++ )
 		clgame.msg[index].number = 0;
 	for( int index = 0; index < ARRAYSIZE( svenUsrMsgs ); index++ )
-		CL_LinkUserMessage( (char *)svenUsrMsgs[index].name, svenUsrMsgs[index].number, svenUsrMsgs[index].size );
+		CL_LinkUserMessage( (char *)svenUsrMsgs[index].name, svenUsrMsgs[index].number,
+			CL_SvenUserMessageSize( svenUsrMsgs[index].name, svenUsrMsgs[index].size ));
 }
 
 #if XASH_ENGINE_TESTS
