@@ -8,6 +8,22 @@ from test_sven_server_foundations import ROOT, SOURCE, function
 
 
 class UziWeapon(unittest.TestCase):
+    def test_standalone_dispatch_is_manual_only(self):
+        player = (SOURCE / "dlls/player.cpp").read_text()
+        drop = function(player, "void CBasePlayer::DropPlayerItem(")
+        self.assertIn("boxHandle = NULL;", drop)
+        self.assertLess(drop.index("DropStandalone()"), drop.index("weapon->pszAmmo1()"))
+        self.assertLess(drop.index("DropStandalone()"), drop.index("CreateWeaponDropEntity("))
+        self.assertIn("standalone != CBasePlayerItem::DROP_NOT_HANDLED || !weaponValid()", drop)
+        strip = function(player, "void CBasePlayer::RemoveAllItems(")
+        self.assertNotIn("DropStandalone", strip)
+        self.assertIn("->Drop();", strip)
+        destroy = function((SOURCE / "dlls/weapons.cpp").read_text(), "void CBasePlayerItem::Drop(")
+        self.assertNotIn("DropStandalone", destroy)
+        self.assertIn("SUB_Remove", destroy)
+        header = (SOURCE / "dlls/weapons.h").read_text()
+        self.assertIn("#if !CLIENT_DLL\n\tenum StandaloneDropResult", header)
+
     @unittest.skipUnless(shutil.which("clang++"), "clang++ required")
     def test_real_weapon_both_timer_models(self):
         header = (SOURCE / "dlls/cbase.h").read_text()
@@ -40,6 +56,10 @@ class UziWeapon(unittest.TestCase):
         postframe = function(weapons, "void CBasePlayerWeapon::ItemPostFrame(")
         completion = postframe[postframe.index("\n\tif( ( m_fInReload )"):postframe.index("\n\tif( !(m_pPlayer->pev->button")]
         fixture = (ROOT / "scripts/tests/fixtures/sven_uzi_weapon.cpp").read_text()
+        item_header = (SOURCE / "dlls/weapons.h").read_text()
+        start = item_header.index("\tenum StandaloneDropResult")
+        standalone = item_header[start:item_header.index("\n\tvirtual BOOL HasExtraDrop", start)]
+        fixture = fixture.replace("ACTUAL_STANDALONE_DROP", standalone)
         fixture = fixture.replace("ACTUAL_HANDLES", handles).replace("ACTUAL_CLASS", weapon_class)
         fixture = fixture.replace("ACTUAL_METHODS", actual).replace("ACTUAL_RELOAD_COMPLETION", completion)
         with tempfile.TemporaryDirectory() as temporary:

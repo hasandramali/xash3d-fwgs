@@ -78,6 +78,112 @@ must match GUID/age or debuglink/build identity before use.
 
 ## Current research: F111–F116, shockrifle
 
+### Manual drop and destruction must remain separate: F133
+
+The F132 native conversion evidence below establishes a world-entity result,
+not a packed weaponbox. The corresponding original manual-command caller is
+not yet independently mapped; its policy is still unknown. Local source
+inspection establishes that DropPlayerItem always allocated a weaponbox,
+whereas RemoveAllItems calls CBasePlayerItem::Drop to schedule destruction.
+Reusing that virtual for creature conversion would incorrectly spawn creatures
+on strip. These are distinct operations in the portable implementation.
+
+Added a local server-only DropStandalone result contract to the manual caller.
+Not handled continues the box path after identity/link revalidation; success
+or failure returns without box/ammo/switch work. No staged shock-family class
+overrides it yet. This is infrastructure for the pending ownership transaction,
+not evidence of a complete native command/drop/death implementation or binary
+plugin ABI. Death inventory packing remains on its existing path.
+
+The scope's box EHANDLE had no initialization before early returns. EHANDLE
+has no clearing constructor in this SDK; it is now explicitly assigned NULL.
+This is a portable lifetime fix, not an original-binary behavioral claim.
+
+### Living-drop preparation and direction helper: F132
+
+Conversion entries remain ELF `0x004df8b4` / PE `0x10243c50`, under the
+pinned hashes above. Reinspection confirms origin, owner, view yaw and flag
+`0x80000000` precede Spawn, then view-angle direction times 400, Touch=NULL,
+activity 8 and the optional primed byte. Native detach follows that sequence
+even when its factory fails; the F120 controlled conversion test retains that
+observation rather than pretending a different failure policy is native.
+
+The previously intercepted direction calls are ELF `0x00186970..0x00186a00`
+and PE `0x100d6770..0x100d6815`. Both compute forward from pitch/yaw using
+degree-to-radian conversion; roll is not read. PE performs fsincos directly.
+ELF calls sincosf twice (PLT `0x000cd710`). Tests now execute these helpers
+for six angle triples, with a controlled libm boundary on ELF; PE's actual
+fsincos instructions are emulated. Positive view pitch points downward.
+
+The new portable module prepares the typed staged shockroach using the
+existing SDK edict/GetClassPtr allocation path. It checks edict exhaustion,
+sets the required fields before Spawn, uses private AngleVectors output
+without overwriting global vectors, and maps activity 8 to local ACT_LEAP.
+SetActivity and Spawn are controlled boundaries in the weapon harness, not
+proof of native model-sequence/AI parity. The shockroach's actual methods
+remain covered separately by their existing tests.
+
+A pending-child guard only removes the same entity/private identity in the
+same map generation. It never removes a reused slot or a callback's new
+private object. Holster/removal cancels in-progress preparation. Owner loss,
+nonfinite input/output and failure leave weapon ownership, ammo and HUD
+unchanged. The transient preparation state blocks recursive creation and
+attacks while the child is being initialized. It does not guard a future
+transaction after successful return; orchestration must own that commit.
+
+No generic Drop override was installed. Local player.cpp RemoveAllItems
+calls item->Drop to destroy stripped weapons, while DropPlayerItem uses
+PackDrop/weaponbox. Neither is automatically equivalent to the original's
+conversion virtual. The next slice must define the explicit drop/ownership
+route and send SRPrimedOff only after the outcome is known. Current preparation
+does not detach or send it, and neither shock-family factory is activated.
+Do not expose a conversion path that creates a creature but leaves a usable
+duplicate weapon. Process-wide private-heap exhaustion still follows the
+existing SDK allocator policy; only edict creation failure is simulated here.
+
+### Secondary entry integration: F131
+
+Pinned PE `0x102442d0..0x102445e3` and ELF `0x004df488` are exercised by
+`ShockArcsNative.run_entries`. They obtain the gun position, build basis
+vectors from view+punch angles, consume five for FL_INWATER, then switch on
+the beam state. State 0 with charge sets nextConsume=now and volume=450,
+plays `debris/beamstart15.wav` on channel 1 followed by `weapons/lhit.wav`
+on channel 6 (volume 1, attenuation 0.8, flags 0, pitch 100), sets the
+weapon dmgtime=now+0.2, enters state 1 and calls the muzzle helper. It does
+not call the arc helper during startup. State 1 calls the arc helper,
+sets volume 450 and stops if no charge remains. Other states do not start
+an attack. Empty state 0 dispatches the inherited empty-sound virtual.
+
+The portable class now implements this control flow and invokes the tested
+four-trace core. Primary waterlevel==3 spends twenty before the private,
+guarded secondary dispatcher; the additional five still depends separately
+on FL_INWATER. In normal engine state both conditions may hold together.
+Timed continuation consumption remains independent and has no catch-up loop.
+
+Native entry tests intercept the arc and depletion boundaries. Portable
+comparison uses a future consume deadline and no-hit traces to hold the
+arc resource/damage work constant. Fourteen cases compare both originals'
+actual recorded outputs with the actual portable class. The four remaining
+low-water cases cross native depletion; our implementation deliberately
+stops after detach/removal instead of following the unchecked original tail.
+Separate sanitizer tests cover those depletion paths, including the combined
+twenty-plus-five cost from underwater primary.
+
+Reentry and startup cancellation are transient, not saved state. They reset
+on Spawn/Restore; primary cannot be recursively invoked by startup, trace or
+sound callbacks. Holster/removal cancels in-progress secondary work without
+opening reentry. Four muzzle slots use the existing bounded helper; an
+allocation failure does not allocate/retry every continuation frame.
+
+The native empty virtual resolves to PE `0x102a9bb0` / ELF `0x0055cd64`.
+PE consults UseDecrement and either plays a generic runtime event or emits
+`weapons/scock1.wav` on channel 0 at volume/attenuation 0.8. The staged class
+still deliberately uses UseDecrement=false and the existing HLSDK generic
+empty-sound gateway; that presentation is not native parity. Complete
+prediction/empty-event policy must be integrated before factory activation.
+Living shockroach conversion/drop, full save/load and device gameplay remain
+unfinished. No remote-client behavior was changed by F131.
+
 ### Metadata, charge and primary
 
 F129 resumes the staged weapon with primary integration. References remain

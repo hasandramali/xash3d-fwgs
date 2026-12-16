@@ -588,6 +588,9 @@ static NSData *gzipDecompress(NSData *data) {
     BOOL _heartbeatRunning;
     int64_t _nextJobId;
     uint64_t _readDeadline;
+    NSString *_cmHost;
+    int _cmPort;
+    NSSet<NSString *> *_excludedEndpoints;
 }
 - (instancetype)initWithOnStatus:(void(^)(NSString *))os;
 - (BOOL)connectWithError:(NSError **)error;
@@ -643,7 +646,11 @@ static NSData *gzipDecompress(NSData *data) {
     NSString *defaultEndpoint = CMDefaultEndpoint();
     NSString *lastHost = [defaults stringForKey:@"steam_cm_last_host"];
     NSInteger lastPort = [defaults integerForKey:@"steam_cm_last_port"];
+    NSString *authenticatedEndpoint = [defaults stringForKey:@"steam_cm_authenticated_endpoint"];
+    NSMutableSet<NSString *> *attempted = [NSMutableSet set];
     BOOL (^tryEndpoint)(NSString *) = ^BOOL(NSString *endpoint) {
+        if ([_excludedEndpoints containsObject:endpoint] || [attempted containsObject:endpoint]) return NO;
+        [attempted addObject:endpoint];
         NSRange separator = [endpoint rangeOfString:@":" options:NSBackwardsSearch];
         if (separator.location == NSNotFound || separator.location == 0 || _closed) return NO;
         NSString *host = [endpoint substringToIndex:separator.location];
@@ -689,7 +696,7 @@ static NSData *gzipDecompress(NSData *data) {
                 setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
                 [defaults setObject:host forKey:@"steam_cm_last_host"];
                 [defaults setInteger:port forKey:@"steam_cm_last_port"];
-                [defaults removeObjectForKey:CMFailureKey(host, (int)port)];
+                _cmHost = host; _cmPort = (int)port;
                 [self status:@"Connected to Steam"];
                 logToFile(@"Connected to Steam CM %@:%ld", host, (long)port);
                 connected = YES;
@@ -708,7 +715,9 @@ static NSData *gzipDecompress(NSData *data) {
 
     NSString *lastEndpoint = lastHost.length && lastPort > 0 && lastPort <= 65535 ?
         [NSString stringWithFormat:@"%@:%ld", lastHost, (long)lastPort] : nil;
-    if (preferredEndpoint.length && tryEndpoint(preferredEndpoint)) return YES;
+    if (preferredEndpoint.length && !CMEndpointHasRecentFailure(preferredEndpoint) && tryEndpoint(preferredEndpoint)) return YES;
+    if (_closed) return NO;
+    if (authenticatedEndpoint.length && !CMEndpointHasRecentFailure(authenticatedEndpoint) && tryEndpoint(authenticatedEndpoint)) return YES;
     if (_closed) return NO;
     if (!preferredEndpoint.length && !CMEndpointHasRecentFailure(defaultEndpoint) && tryEndpoint(defaultEndpoint)) return YES;
     if (_closed) return NO;
@@ -720,7 +729,7 @@ static NSData *gzipDecompress(NSData *data) {
     NSMutableArray<NSString *> *available = [NSMutableArray array];
     NSMutableArray<NSString *> *recentlyFailed = [NSMutableArray array];
     for (NSString *endpoint in [[NSOrderedSet orderedSetWithArray:endpoints] array]) {
-        if ([endpoint isEqualToString:lastEndpoint] || [endpoint isEqualToString:preferredEndpoint] || [endpoint isEqualToString:defaultEndpoint]) continue;
+        if ([_excludedEndpoints containsObject:endpoint] || [attempted containsObject:endpoint]) continue;
         NSRange separator = [endpoint rangeOfString:@":" options:NSBackwardsSearch];
         if (separator.location == NSNotFound || separator.location == 0) continue;
         NSString *host = [endpoint substringToIndex:separator.location];

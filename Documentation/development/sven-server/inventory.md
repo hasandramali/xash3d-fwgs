@@ -22,6 +22,24 @@ runtime message IDs.
 
 ## Initial entity counts
 
+F133 adds the local server-only standalone manual-drop dispatch contract,
+without a shockrifle override or factory activation. Actual caller tests cover
+fallback, terminal success/failure, reentry and participant invalidation.
+Strip/destruction and death packing remain separate. Ownership commit and
+original manual-caller policy are still pending; entity counts do not change.
+
+F132 adds private living-drop preparation and tests native view-direction
+math plus portable creation/cleanup/cancellation. The helper is deliberately
+not connected to the inherited destruction-oriented Drop method. Inventory
+commit, drop caller policy and full factory activation are still pending;
+entity/factory counts do not change.
+
+F131 connects staged secondary startup/continuation and primary-to-secondary
+underwater discharge to the F130 beam core. Paired entry boundaries and actual
+portable lifecycle/reentry scenarios have regression coverage. Living drop,
+native prediction/empty-sound presentation and complete save/load remain open;
+neither shock-family factory is enabled and factory counts do not change.
+
 F130 adds the staged four-trace beam core and paired native/portable damage,
 armor, area, selection and timing comparisons. Secondary entry/state/water
 integration remains pending; neither shock-family factory is enabled.

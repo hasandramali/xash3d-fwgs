@@ -34,6 +34,7 @@ class ShockWeapon(unittest.TestCase):
         valid = function((SOURCE / "dlls/util.cpp").read_text(), "BOOL UTIL_IsValidEntity(")
         core = (SOURCE / "dlls/sven_shockrifle.cpp").read_text()
         core += "\n" + (SOURCE / "dlls/sven_shockrifle_attack.cpp").read_text()
+        core += "\n" + (SOURCE / "dlls/sven_shockrifle_drop.cpp").read_text()
         core = "\n".join(line for line in core.splitlines() if not line.startswith("#include"))
         actual_header = (SOURCE / "dlls/sven_shockrifle.h").read_text()
         fixture = (ROOT / "scripts/tests/fixtures/sven_shock_weapon.cpp").read_text()
@@ -48,6 +49,41 @@ class ShockWeapon(unittest.TestCase):
                             "-fno-sanitize-recover=all", "-Wno-invalid-offsetof",
                             str(folder / "test.cpp"), "-o", str(folder / "test")], check=True)
             subprocess.run([str(folder / "test")], check=True)
+
+    @unittest.skipUnless(shutil.which("clang++") and importlib.util.find_spec("unicorn") and
+                         all((ROOT / "steam-refs/sven" / name).is_file() for name in ("server.so", "server.dll")),
+                         "Optional pinned originals, Unicorn and clang++ required")
+    def test_secondary_entry_matches_both_originals_at_controlled_arc_boundaries(self):
+        oracle = arcs_native.ShockArcsNative("runTest")
+        cases = oracle.run_entries(consume_deadline=101)
+        checks = []
+        for case in cases:
+            if case["water"] and 0 < case["reserve"] <= 5:
+                continue
+            lines = ["{ CSvenShockRifle candidate; CBasePlayer owner; setupBeam(candidate,owner);",
+                     f"candidate.m_iBeamState={case['state']};",
+                     f"owner.m_rgAmmo[3]={case['reserve']}; owner.pev->flags={16 if case['water'] else 0};",
+                     "owner.m_iWeaponVolume=0; candidate.pev->dmgtime=0;",
+                     "int beforeMuzzles=muzzleStarts, beforeEmpty=emptySounds; beamSounds.clear();",
+                     "candidate.SecondaryAttack();",
+                     f"assert(owner.m_rgAmmo[3]=={case['remaining']});",
+                     f"assert(candidate.m_iBeamState=={case['state_after']});",
+                     f"assert(owner.m_iWeaponVolume=={case['volume']});",
+                     f"assert(std::fabs(candidate.m_flNextConsume-{case['consume_deadline']})<0.0001);",
+                     f"assert(std::fabs(candidate.pev->dmgtime-{case['damage_deadline']})<0.0001);",
+                     f"assert(muzzleStarts-beforeMuzzles=={case['calls'].count('create')});",
+                     f"assert(emptySounds-beforeEmpty=={case['calls'].count('empty')});",
+                     f"assert(beamEnds.size()=={4 if 'arcs' in case['calls'] else 0});",
+                     "assert(!candidate.m_fSecondaryActive&&!candidate.m_fBeamActive);"]
+            sounds = [call for call in case["calls"] if call.endswith(".wav")]
+            if "stop" in case["calls"]:
+                sounds.append("weapons/lhit_end.wav")
+            lines += [f"assert(beamSounds.size()=={len(sounds)});"]
+            for index, sound in enumerate(sounds):
+                lines.append(f'assert(beamSounds[{index}]=="{sound}");')
+            lines.append("}")
+            checks.append("\n".join(lines))
+        self.compile_and_run("\n".join(checks))
 
     @unittest.skipUnless(shutil.which("clang++") and importlib.util.find_spec("unicorn") and
                          all((ROOT / "steam-refs/sven" / name).is_file() for name in ("server.so", "server.dll")),

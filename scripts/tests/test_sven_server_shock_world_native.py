@@ -13,6 +13,48 @@ import test_sven_server_uzi_native as uzi_native
 class ShockWorldNative(unittest.TestCase):
     machine = uzi_native.UziNative.machine
 
+    def throw_directions(self, binary, angles):
+        import math
+        import unicorn
+        from unicorn import x86_const
+
+        machine, image = self.machine(binary)
+        source, output, stack, stop = 0x20001000, 0x20002000, 0x2001e000, 0x2001f000
+
+        def sincos(instance, address, length, data):
+            current = instance.reg_read(x86_const.UC_X86_REG_ESP)
+            radians, sine, cosine = struct.unpack("<fII", instance.mem_read(current + 4, 12))
+            instance.mem_write(sine, struct.pack("<f", math.sin(radians)))
+            instance.mem_write(cosine, struct.pack("<f", math.cos(radians)))
+            instance.reg_write(x86_const.UC_X86_REG_EIP, struct.unpack("<I", instance.mem_read(current, 4))[0])
+            instance.reg_write(x86_const.UC_X86_REG_ESP, current + 4)
+
+        windows = binary.endswith("dll")
+        if not windows:
+            machine.hook_add(unicorn.UC_HOOK_CODE, sincos, begin=0xcd710, end=0xcd710)
+        results = []
+        for value in angles:
+            machine.mem_write(source, struct.pack("<3f", *value))
+            machine.mem_write(stack, struct.pack("<3I", stop, source, output))
+            machine.reg_write(x86_const.UC_X86_REG_ESP, stack)
+            machine.reg_write(x86_const.UC_X86_REG_FPCW, 0x37f)
+            machine.reg_write(x86_const.UC_X86_REG_MXCSR, 0x1f80)
+            machine.emu_start(0x100d6770 if windows else 0x186970, stop, count=500)
+            self.assertEqual(machine.reg_read(x86_const.UC_X86_REG_EIP), stop)
+            results.append(struct.unpack("<3f", machine.mem_read(output, 12)))
+        return results
+
+    def test_throw_direction_uses_pitch_yaw_and_ignores_roll(self):
+        import math
+
+        angles = [(0, 0, 0), (0, 0, 75), (-10, 42, 3), (30, -90, -15), (90, 180, 90), (-45, -270, 10)]
+        for binary in ("server.so", "server.dll"):
+            for value, actual in zip(angles, self.throw_directions(binary, angles)):
+                pitch, yaw = map(math.radians, value[:2])
+                expected = (math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), -math.sin(pitch))
+                for component, reference in zip(actual, expected):
+                    self.assertAlmostEqual(component, reference, places=6)
+
     def test_spawn_model_charge_recharge_and_internal_bucket(self):
         import unicorn
         from unicorn import x86_const

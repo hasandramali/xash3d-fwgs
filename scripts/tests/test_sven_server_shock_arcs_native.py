@@ -272,10 +272,11 @@ class ShockArcsNative(unittest.TestCase):
                     for actual, expected in zip(first, second):
                         self.assertAlmostEqual(actual, expected, places=3)
 
-    def test_secondary_entry_start_continue_empty_and_water_cost(self):
+    def run_entries(self, consume_deadline=0):
         import unicorn
         from unicorn import x86_const
 
+        observations = []
         for binary, entry, owner_offset, ammo_offset, ammo_base, state_offset, timer_offset, volume_offset, gun_slot, empty_slot, vectors, create, arcs, stop_beam, depletion, sound in (
                 ("server.so", 0x4df488, 0x1b4, 0x1f8, 0x924, 0x268, 0x26c, 0x674, 0x2ec, 0x24c, 0x5461ba, 0x4dd2fc, 0x4de4dc, 0x4dd5fe, 0x4ddfe4, 0x4eb726),
                 ("server.dll", 0x102442d0, 0x1a4, 0x1ec, 0x918, 0x25c, 0x260, 0x664, 0x2e8, 0x248, 0x10266430, 0x102452c0, 0x10244600, 0x102451b0, 0x10245ff0, 0x1023ede0)):
@@ -346,7 +347,7 @@ class ShockArcsNative(unittest.TestCase):
                 with self.subTest(binary=binary, state=state, reserve=reserve, water=water):
                     calls.clear()
                     write(weapon + state_offset, state)
-                    floats(weapon + timer_offset, 0)
+                    floats(weapon + timer_offset, consume_deadline)
                     floats(variables + 0x1e4, 0)
                     write(owner + ammo_base + 12, reserve)
                     write(owner + volume_offset, 0)
@@ -368,11 +369,23 @@ class ShockArcsNative(unittest.TestCase):
                     started = state == 0 and remaining > 0
                     self.assertEqual(struct.unpack("<I", machine.mem_read(weapon + state_offset, 4))[0],
                                      1 if started else 0 if state == 1 and not remaining else state)
-                    self.assertEqual(struct.unpack("<f", machine.mem_read(weapon + timer_offset, 4))[0], 100 if started else 0)
+                    self.assertEqual(struct.unpack("<f", machine.mem_read(weapon + timer_offset, 4))[0], 100 if started else consume_deadline)
                     self.assertAlmostEqual(struct.unpack("<f", machine.mem_read(variables + 0x1e4, 4))[0],
                                            100.2 if started else 0, places=4)
                     self.assertEqual(struct.unpack("<I", machine.mem_read(owner + volume_offset, 4))[0],
                                      450 if started or state == 1 else 0)
+                    observations.append({
+                        "binary": binary, "state": state, "reserve": reserve, "water": water,
+                        "calls": list(calls), "remaining": remaining,
+                        "state_after": struct.unpack("<I", machine.mem_read(weapon + state_offset, 4))[0],
+                        "volume": struct.unpack("<I", machine.mem_read(owner + volume_offset, 4))[0],
+                        "consume_deadline": struct.unpack("<f", machine.mem_read(weapon + timer_offset, 4))[0],
+                        "damage_deadline": struct.unpack("<f", machine.mem_read(variables + 0x1e4, 4))[0],
+                    })
+        return observations
+
+    def test_secondary_entry_start_continue_empty_and_water_cost(self):
+        self.run_entries()
 
 
 if __name__ == "__main__":

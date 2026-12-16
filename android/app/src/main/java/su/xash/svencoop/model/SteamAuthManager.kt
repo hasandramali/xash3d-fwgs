@@ -85,6 +85,8 @@ class SteamAuthManager(private val ctx: Context) {
         // EResult codes
         private const val ER_OK = 1
         private const val ER_INVALID_PASSWORD = 5
+        private const val ER_SERVICE_UNAVAILABLE = 20
+        private const val ER_TRY_ANOTHER_CM = 48
         private const val ER_ACCOUNT_DISABLED = 43
         private const val ER_ACCOUNT_LOGON_DENIED = 63
         private const val ER_ACCOUNT_LOGON_DENIED_NO_MAIL = 66
@@ -271,7 +273,9 @@ class SteamAuthManager(private val ctx: Context) {
     @Volatile private var currentSteamId = 0L
     private var heartbeatJob: Thread? = null
     private var heartbeatSeconds = 9
-    private var readerThread: Thread? = null
+    @Volatile private var readerThread: Thread? = null
+    private val readerStateLock = Any()
+    @Volatile private var currentCMEndpoint: Pair<String, Int>? = null
     @Volatile private var connected = false
     @Volatile private var loggedIn = false
         set(value) {
@@ -301,7 +305,7 @@ class SteamAuthManager(private val ctx: Context) {
     private val pendingFriendServers = ConcurrentHashMap<Long, CompletableFuture<String>>()
 
     // logon response future (single in-flight logon at a time)
-    private var logonFuture: CompletableFuture<Int>? = null
+    @Volatile private var logonFuture: CompletableFuture<Int>? = null
     @Volatile private var expectDisconnect = false
     private val reconnectGeneration = AtomicLong(0L)
     private val sessionRestoreRunning = AtomicBoolean(false)
@@ -502,19 +506,11 @@ class SteamAuthManager(private val ctx: Context) {
                     )
                 }
                 if (result == ER_OK) {
-                    loggedIn = true
-                    prefs.edit().putBoolean("logged_in", true).apply()
-                    startHeartbeat()
-                    // Mirror the PC broker: advertise an online persona and an active Sven Co-op
-                    // game session right at logon, BEFORE any server connect, so Steam (and the
-                    // server's periodic re-validation) sees an online, playing client.
-                    try { sendOnline() } catch (e: Exception) { Log.w(TAG, "sendOnline failed: ${e.message}") }
-                    try { sendGamesPlayed(APPID) } catch (e: Exception) { Log.w(TAG, "sendGamesPlayed failed: ${e.message}") }
-                    currentGamePlaying = APPID
-                    return@withContext LoginState.Success
+                    return@withContext handleLogonResult(result)
                 }
                 prefs.edit().putBoolean("logged_in", false).apply()
-                LoginState.Failed(result, "Login key rejected ($result)")
+                if (result == ER_SERVICE_UNAVAILABLE || result == ER_TRY_ANOTHER_CM) handleLogonResult(result)
+                else LoginState.Failed(result, "Login key rejected ($result)")
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -763,17 +759,11 @@ class SteamAuthManager(private val ctx: Context) {
                     )
                 }
                 if (result == ER_OK) {
-                    loggedIn = true
-                    prefs.edit().putBoolean("logged_in", true).apply()
-                    startHeartbeat()
-                    // Mirror the PC broker: advertise online persona + playing Sven Co-op at logon.
-                    try { sendOnline() } catch (e: Exception) { Log.w(TAG, "sendOnline failed: ${e.message}") }
-                    try { sendGamesPlayed(APPID) } catch (e: Exception) { Log.w(TAG, "sendGamesPlayed failed: ${e.message}") }
-                    currentGamePlaying = APPID
-                    return@withContext LoginState.Success
+                    return@withContext handleLogonResult(result)
                 }
                 prefs.edit().putBoolean("logged_in", false).apply()
-                LoginState.Failed(result, "Refresh token rejected ($result)")
+                if (result == ER_SERVICE_UNAVAILABLE || result == ER_TRY_ANOTHER_CM) handleLogonResult(result)
+                else LoginState.Failed(result, "Refresh token rejected ($result)")
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -1381,15 +1371,19 @@ class SteamAuthManager(private val ctx: Context) {
     // CM connection + handshake
     // ------------------------------------------------------------------
 
-    private suspend fun connectSocket() = suspendCancellableCoroutine<Unit> { cont ->
+    private suspend fun connectSocket(excluded: Set<Pair<String, Int>> = emptySet()) = suspendCancellableCoroutine<Unit> { cont ->
         var connectingSocket: Socket? = null
         cont.invokeOnCancellation { try { connectingSocket?.close() } catch (_: Exception) { } }
-        encrypted = false
-        currentSteamId = 0L
-        currentSessionId = 0
+        synchronized(readerStateLock) {
+            encrypted = false
+            currentCMEndpoint = null
+            currentSteamId = 0L
+            currentSessionId = 0
+        }
+        val attempted = mutableSetOf<Pair<String, Int>>()
         try {
             fun tryConnect(host: String, port: Int): Boolean {
-                if (!cont.isActive) return false
+                if (!cont.isActive || (host to port) in excluded || !attempted.add(host to port)) return false
                 try {
                     val sock = Socket()
                     connectingSocket = sock
@@ -1402,11 +1396,7 @@ class SteamAuthManager(private val ctx: Context) {
                     socket = sock
                     input = sock.getInputStream()
                     output = sock.getOutputStream()
-                    prefs.edit()
-                        .putString("last_cm_host", host)
-                        .putInt("last_cm_port", port)
-                        .remove(cmFailureKey(host, port))
-                        .apply()
+                    currentCMEndpoint = host to port
                     if (prefs.getString("default_cm_host", null).isNullOrBlank()) {
                         prefs.edit().putString("default_cm_host", host).putInt("default_cm_port", port).apply()
                     }
@@ -1431,6 +1421,15 @@ class SteamAuthManager(private val ctx: Context) {
             }
             if (!cont.isActive) return@suspendCancellableCoroutine
 
+            val lastHost = prefs.getString("last_cm_host", null)
+            val lastPort = prefs.getInt("last_cm_port", 0)
+            if (!lastHost.isNullOrBlank() && lastPort in 1..65535 &&
+                !hasRecentCMFailure(lastHost, lastPort) && tryConnect(lastHost, lastPort)) {
+                cont.resume(Unit)
+                return@suspendCancellableCoroutine
+            }
+            if (!cont.isActive) return@suspendCancellableCoroutine
+
             if (preferredHost.isNullOrBlank() || preferredPort !in 1..65535) {
                 val defaultHost = prefs.getString("default_cm_host", null)
                 val defaultPort = prefs.getInt("default_cm_port", 0)
@@ -1442,19 +1441,9 @@ class SteamAuthManager(private val ctx: Context) {
             }
             if (!cont.isActive) return@suspendCancellableCoroutine
 
-            val lastHost = prefs.getString("last_cm_host", null)
-            val lastPort = prefs.getInt("last_cm_port", 0)
-            if (lastHost != preferredHost && !lastHost.isNullOrBlank() && lastPort in 1..65535 &&
-                !hasRecentCMFailure(lastHost, lastPort) && tryConnect(lastHost, lastPort)) {
-                cont.resume(Unit)
-                return@suspendCancellableCoroutine
-            }
-            if (!cont.isActive) return@suspendCancellableCoroutine
-
             val servers = orderedCMServers()
-            for ((host, port) in servers.take(12)) {
+            for ((host, port) in servers.filter { it !in excluded && it !in attempted }.take(12)) {
                 if (!cont.isActive) return@suspendCancellableCoroutine
-                if ((host == preferredHost && port == preferredPort) || (host == lastHost && port == lastPort)) continue
                 if (tryConnect(host, port)) {
                     cont.resume(Unit)
                     return@suspendCancellableCoroutine
@@ -1468,6 +1457,19 @@ class SteamAuthManager(private val ctx: Context) {
 
     private fun cmFailureKey(host: String, port: Int) = "cm_connect_failed:$host:$port"
 
+    private fun markCMLogonFailure() {
+        currentCMEndpoint?.let { (host, port) ->
+            prefs.edit().putLong(cmFailureKey(host, port), System.currentTimeMillis()).apply()
+        }
+    }
+
+    private fun markCMLogonSuccess() {
+        currentCMEndpoint?.let { (host, port) ->
+            prefs.edit().putString("last_cm_host", host).putInt("last_cm_port", port)
+                .remove(cmFailureKey(host, port)).apply()
+        }
+    }
+
     private fun orderedCMServers(): List<Pair<String, Int>> =
         (discoverCMServers() + listOf("ext1-sea1.steamserver.net" to 27017) + CM_SERVERS)
             .distinct()
@@ -1477,7 +1479,8 @@ class SteamAuthManager(private val ctx: Context) {
         val key = cmFailureKey(host, port)
         val failedAt = prefs.getLong(key, 0L)
         if (failedAt == 0L) return false
-        if (System.currentTimeMillis() - failedAt < TimeUnit.HOURS.toMillis(6)) return true
+        val age = System.currentTimeMillis() - failedAt
+        if (age >= 0 && age < TimeUnit.HOURS.toMillis(6)) return true
         prefs.edit().remove(key).apply()
         return false
     }
@@ -1593,8 +1596,8 @@ class SteamAuthManager(private val ctx: Context) {
         sendProtobufMsg(9805, buildClientHello(), buildProtoHeader(0L, 0))
     }
 
-    private fun startReader() {
-        if (readerThread?.isAlive == true) return
+    private fun startReader() = synchronized(readerStateLock) {
+        if (readerThread?.isAlive == true) return@synchronized
         socket?.soTimeout = 0
         expectDisconnect = false
         val currentReader = Thread {
@@ -1602,7 +1605,10 @@ class SteamAuthManager(private val ctx: Context) {
             try {
                 while (!Thread.interrupted()) {
                     try {
-                        handlePacket(readPacket())
+                        if (readerThread !== Thread.currentThread()) break
+                        val packet = readPacket()
+                        if (readerThread !== Thread.currentThread()) break
+                        handlePacket(packet)
                     } catch (e: java.net.SocketTimeoutException) {
                         // soTimeout guard: keep the loop (and the CM session) alive while idle.
                         Log.d(TAG, "reader read timeout, continuing")
@@ -1612,27 +1618,29 @@ class SteamAuthManager(private val ctx: Context) {
                 if (Thread.interrupted()) return@Thread
                 Log.w(TAG, "reader stopped: ${e.message}", e)
             } finally {
-                val isCurrentReader = readerThread === Thread.currentThread()
-                if (isCurrentReader) readerThread = null
-                if (isCurrentReader && !expectDisconnect) {
-                    val wasLoggedIn = loggedIn
-                    closeP2P()
-                    Log.e(TAG, "reader: UNEXPECTED STOP — marking disconnected (was connected=$connected loggedIn=$loggedIn)")
-                    connected = false
-                    loggedIn = false
-                    prefs.edit().putBoolean("logged_in", false).apply()
-                    try { heartbeatJob?.interrupt() } catch (_: Exception) { }
-                    try { socket?.close() } catch (_: Exception) { }
-                    gameConnectTokens.clear()
-                    synchronized(ticketChangeLock) { ticketsByGame.clear() }
-                    val failure = IOException("Connection to Steam was lost")
-                    logonFuture?.completeExceptionally(failure)
-                    pendingJobs.values.forEach { it.completeExceptionally(failure) }
-                    pendingJobs.clear()
-                    // Schedule automatic reconnection with stored credentials
-                    if (wasLoggedIn) scheduleReconnect()
-                } else {
-                    Log.i(TAG, "reader: stopped after replacement or expected disconnect")
+                synchronized(readerStateLock) {
+                    val isCurrentReader = readerThread === Thread.currentThread()
+                    if (isCurrentReader) readerThread = null
+                    if (isCurrentReader && !expectDisconnect) {
+                        val wasLoggedIn = loggedIn
+                        closeP2P()
+                        Log.e(TAG, "reader: UNEXPECTED STOP — marking disconnected (was connected=$connected loggedIn=$loggedIn)")
+                        connected = false
+                        loggedIn = false
+                        prefs.edit().putBoolean("logged_in", false).apply()
+                        try { heartbeatJob?.interrupt() } catch (_: Exception) { }
+                        try { socket?.close() } catch (_: Exception) { }
+                        gameConnectTokens.clear()
+                        synchronized(ticketChangeLock) { ticketsByGame.clear() }
+                        val failure = IOException("Connection to Steam was lost")
+                        logonFuture?.completeExceptionally(failure)
+                        pendingJobs.values.forEach { it.completeExceptionally(failure) }
+                        pendingJobs.clear()
+                        // Schedule automatic reconnection with stored credentials
+                        if (wasLoggedIn) scheduleReconnect()
+                    } else {
+                        Log.i(TAG, "reader: stopped after replacement or expected disconnect")
+                    }
                 }
             }
         }.apply { isDaemon = true; name = "sbrk-reader" }
@@ -1915,6 +1923,60 @@ class SteamAuthManager(private val ctx: Context) {
         steamId: Long?,
         accessToken: String? = null
     ): Int {
+        val deadline = SystemClock.elapsedRealtime() + 120_000L
+        val attempted = mutableSetOf<Pair<String, Int>>()
+        for (attempt in 0 until 4) {
+            try {
+                if (!connected) {
+                    connectSocket(attempted)
+                    doHandshake()
+                    startReader()
+                }
+                currentCMEndpoint?.let { attempted.add(it) }
+                val remaining = deadline - SystemClock.elapsedRealtime()
+                if (remaining <= 0) throw IOException("Steam sign-in recovery timed out. Please try again later.")
+                val result = sendLogonOnce(username, password, authCode, twoFactorCode, loginKey,
+                    steamId, accessToken, minOf(30_000L, remaining))
+                if (result != ER_SERVICE_UNAVAILABLE && result != ER_TRY_ANOTHER_CM) {
+                    if (result == ER_OK) {
+                        if (!connected) throw IOException("Steam disconnected during sign-in")
+                        markCMLogonSuccess()
+                    }
+                    return result
+                }
+                markCMLogonFailure()
+                disconnect()
+                if (attempt == 3) return result
+                Log.w(TAG, "Steam CM temporarily unavailable (result=$result); trying another endpoint")
+            } catch (error: IOException) {
+                currentCMEndpoint?.let { attempted.add(it) }
+                markCMLogonFailure()
+                disconnect()
+                if (attempt == 3 || SystemClock.elapsedRealtime() >= deadline) throw error
+                Log.w(TAG, "Steam CM sign-in interrupted; trying another endpoint: ${error.message}")
+            } catch (error: CancellationException) {
+                disconnect()
+                throw error
+            }
+            if (attempt == 2) {
+                cmDirectoryCache = emptyList()
+                cmDirectoryCachedAt = 0L
+            }
+            delay(500L * (attempt + 1))
+        }
+        throw IOException("Steam sign-in recovery exhausted")
+    }
+
+    private suspend fun sendLogonOnce(
+        username: String,
+        password: String?,
+        authCode: String?,
+        twoFactorCode: String?,
+        loginKey: String?,
+        steamId: Long?,
+        accessToken: String?,
+        timeoutMs: Long
+    ): Int {
         val body = buildLogonBody(
             username = username,
             password = password,
@@ -1930,7 +1992,7 @@ class SteamAuthManager(private val ctx: Context) {
         logonFuture = future
         try {
             sendProtobufMsg(5514, body, header)
-            return kotlinx.coroutines.withTimeout(90_000L) {
+            return kotlinx.coroutines.withTimeout(timeoutMs) {
                 suspendCancellableCoroutine { continuation ->
                     continuation.invokeOnCancellation { future.cancel(false) }
                     future.whenComplete { value, error ->
@@ -1946,9 +2008,10 @@ class SteamAuthManager(private val ctx: Context) {
         }
     }
 
-    private fun handleLogonResult(result: Int): LoginState {
-        return when (result) {
+    private fun handleLogonResult(result: Int): LoginState = synchronized(readerStateLock) {
+        when (result) {
             ER_OK -> {
+                if (!connected) return@synchronized LoginState.Error("Steam disconnected during sign-in. Please try again.")
                 prefs.edit().putBoolean("logged_in", true).apply()
                 loggedIn = true
                 startHeartbeat()
@@ -1961,6 +2024,8 @@ class SteamAuthManager(private val ctx: Context) {
                 LoginState.Success
             }
             ER_INVALID_PASSWORD -> LoginState.Failed(result, ctx.getString(R.string.steam_invalid_credentials))
+            ER_SERVICE_UNAVAILABLE,
+            ER_TRY_ANOTHER_CM -> LoginState.Failed(result, "Steam sign-in is temporarily unavailable. Please try again later.")
             ER_ACCOUNT_DISABLED -> LoginState.Failed(result, "Account disabled")
             ER_ACCOUNT_LOGON_DENIED,
             ER_ACCOUNT_LOGON_DENIED_NO_MAIL,
@@ -2180,31 +2245,21 @@ class SteamAuthManager(private val ctx: Context) {
             .putLong("steam_id", steamId)
             .apply()
         authSession = null
-        var logonResult = 0
-        for (attempt in 0..1) {
-            try {
-                logonResult = connectLock.withLock {
-                    if (!connected) {
-                        connectSocket()
-                        doHandshake()
-                        startReader()
-                    }
-                    sendLogon(
-                        username = username,
-                        password = null,
-                        authCode = null,
-                        twoFactorCode = null,
-                        loginKey = null,
-                        steamId = null,
-                        accessToken = result.refreshToken
-                    )
-                }
-                break
-            } catch (error: IOException) {
-                connectLock.withLock { disconnect() }
-                if (attempt == 1) throw error
-                delay(1500L)
+        val logonResult = connectLock.withLock {
+            if (!connected) {
+                connectSocket()
+                doHandshake()
+                startReader()
             }
+            sendLogon(
+                username = username,
+                password = null,
+                authCode = null,
+                twoFactorCode = null,
+                loginKey = null,
+                steamId = null,
+                accessToken = result.refreshToken
+            )
         }
         return handleLogonResult(logonResult)
     }
@@ -2685,13 +2740,16 @@ class SteamAuthManager(private val ctx: Context) {
         return cbc.doFinal(data.copyOfRange(16, data.size))
     }
 
-    private fun disconnect() {
+    private fun disconnect() = synchronized(readerStateLock) {
+        val previousReader = readerThread
+        readerThread = null
         closeP2P()
         expectDisconnect = true
         try { heartbeatJob?.interrupt() } catch (_: Exception) { }
-        try { readerThread?.interrupt() } catch (_: Exception) { }
+        try { previousReader?.interrupt() } catch (_: Exception) { }
         try { socket?.close() } catch (_: Exception) { }
         socket = null
+        currentCMEndpoint = null
         input = null
         output = null
         readerThread = null

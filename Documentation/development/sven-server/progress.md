@@ -1,6 +1,7 @@
 # Sven server rewrite: current progress
 
-Server work is paused at the user's request (2026-12-14). The current
+Server work resumed at the user's request (2026-12-14), with F133 below.
+The preceding
 client-only regression is documented in
 `../sven-message-version-compatibility.md`: a remote 5.25 server's one-byte
 HideHUD was framed as the pinned 5.26 two-byte format, consuming camera view
@@ -9,7 +10,8 @@ now selects the known pre-signon profile and honors explicit native message
 registrations. This does not change staged server weapon work below.
 Validation: all 259 regressions passed in 228.363 seconds; the Android ARM64
 client linked and all three modified engine units passed syntax checks.
-Remote controller exit still requires a device test with the new build.
+The user reports no remaining client issue and has resumed server work;
+no new device capture was supplied for independent verification.
 
 Updated: 2026-12-14. Historical per-step build logs have been condensed.
 This is a partial server rewrite, not a declaration that P0–P11 are complete.
@@ -124,7 +126,99 @@ No cooldown, decal budget or remote-server behavior was changed.
 These entries describe tested subsets only. Existing Half-Life classes and
 client prediction code do not establish Sven server feature completeness.
 
-## Latest slice: F130, bounded shockrifle continuous-beam core
+## Latest slice: F133, standalone manual-drop dispatch
+
+- Added a server-only DropStandalone result contract before weaponbox
+  allocation, ammo inspection and automatic switching in DropPlayerItem.
+  Unhandled items retain the existing box path. Handled success and failure
+  both stop that path; the caller does not touch the item after completion.
+- The caller revalidates owner, item identity, ID and inventory link before
+  an unhandled result can continue. Its existing reentry scope also covers
+  the new callback. Initialized the previously uninitialized box EHANDLE:
+  early returns must not inspect arbitrary storage during scope cleanup.
+- The actual caller runs under ASan/UBSan for both local timer models, with
+  explicit success/failure, fallback, callback deletion of either participant,
+  inventory/ID/serial changes, nested drop and weaponstay/rules rejection.
+  Existing Uzi single/dual box-drop cases remain in the same fixture.
+- This is the dispatch foundation, not completed shockrifle ownership
+  transfer. No weapon overrides the new hook yet; factories remain disabled.
+  Strip still invokes inherited destruction-oriented Drop and cannot create
+  creatures through this hook. The API is local, not an original vtable/ABI
+  compatibility claim. Client gameplay and the GitLab copy are unchanged.
+- Next: implement the shockrifle override as a create/detach/commit operation,
+  with checked rollback of an uncommitted child, primed/beam cleanup and
+  replacement ownership handling. Allocation/detach failure policy must be
+  explicit; the native conversion detaches even on factory failure.
+- Focused validation: three Uzi/manual-drop tests passed in 13.697 seconds.
+  The Android ARM64 server linked in 81.831 seconds and the non-VGUI client
+  linked in 40.154 seconds after the shared header change. Inventory snapshot
+  regeneration matches after updating four shifted player.cpp source lines.
+  Existing compiler warnings remain. No live, ARMv7 or iOS build was run.
+  The complete server-only regression suite passes all 214 tests in 257.092
+  seconds. Both repositories pass git diff --check.
+
+## Previous slice: F132, safe living-drop preparation
+
+- Added a private, staged CreateLivingDrop/BuildLivingDrop core that creates
+  a typed shockroach, sets the owner's origin/yaw/edict and native high spawn
+  flag before Spawn, throws along view pitch/yaw at speed 400, clears Touch,
+  selects local ACT_LEAP (native activity value 8) and copies primed state.
+- The native direction helpers are independently executed for six view-angle
+  triples in each binary. Portable velocity agrees at the tested engine-math
+  boundary. Roll and punch are not added; the global aim basis is unchanged.
+- Pending entities have identity/serial/generation-aware cleanup. Allocation
+  failure, owner loss, child deletion/reuse, callback cancellation and map
+  changes cannot publish an invalid result or remove a replacement entity.
+  Drop preparation blocks recursive creation/attacks; transient state is not
+  serialized and resets during Spawn/Restore.
+- This is preparation, not a completed inventory transaction: successful
+  creation returns the child but leaves the weapon/ammo/HUD intact. The
+  caller must eventually commit detach and SRPrimedOff, or discard the child.
+  That orchestration is still pending. In particular, HLSDK's inherited Drop
+  is also called by RemoveAllItems: overriding it blindly would turn strip
+  operations into creature spawning. No such override or factory was enabled.
+- The three focused preparation tests pass (14.201 seconds). The existing
+  four-test shockrifle group also passes (22.555 seconds), and the ARM64 server
+  links with the new module (3.665 seconds). All 213 server-only regressions
+  pass in 184.843 seconds, including the final touch-clearing check.
+  Regenerated inventory JSON matches the checked-in snapshot. The unrelated
+  client touch-offset test noted under F131 was not rerun or changed.
+  No live gameplay, ARMv7 or iOS build is claimed; client/engine/launchers and
+  the GitLab copy remain untouched.
+
+## Previous slice: F131, shockrifle secondary entry and water integration
+
+- Connected the staged SecondaryAttack override to the tested four-trace
+  core. State 0 initializes consumption, plays weapon-channel beamstart and
+  static-channel lhit, schedules the damage gate at now+0.2 and creates the
+  existing four-slot muzzle presentation. It does not fire arcs immediately.
+- State 1 runs the core and maintains volume 450; empty continuation stops
+  the beam. FL_INWATER consumes five on every secondary call, independently
+  of the timed one-charge drain. Underwater primary now reaches this real
+  path after its separate twenty-charge cost, with no inherited no-op call.
+- Transient reentry/cancellation state keeps primary, secondary and trace
+  callbacks from recursively starting another attack. Holster/removal during
+  startup cancels the tail. Owner/weapon deletion, map-generation changes and
+  nonfinite clock/input values stop work without accessing stale state.
+- Both original entry functions are executed for the existing nine-case
+  matrix. Fourteen surviving portable/native boundary comparisons check
+  state, charge, volume, clocks, empty dispatch, sounds and muzzle calls.
+  Additional actual-class tests cover combined underwater costs, timed
+  continuation, resource failure and deletion/cancellation during callbacks.
+- Neither shock-family factory is enabled. Living conversion/drop, complete
+  prediction (including native generic empty-sound presentation), full
+  save/load and live gameplay comparison remain open. No client, engine,
+  launcher or GitLab edits accompany this server slice.
+- Validation: 259 of 260 general regressions passed in 200.919 seconds.
+  The sole failure is unrelated to this slice: the pre-existing committed
+  touch-camera offset is -15 while test_sven_touch_orbit still expects -16.
+  That client preference/test was not changed. The ARM64 server linked
+  successfully (2.650 seconds initially, 1.090 seconds after the final guard).
+  Snapshot regeneration is JSON-equivalent to the checked-in inventory.
+  The final focused four-test shockrifle group passed in 21.504 seconds.
+  No live device, ARMv7 or iOS build/gameplay comparison was run.
+
+## Previous slice: F130, bounded shockrifle continuous-beam core
 
 - Added private FireBeam/TraceBeams methods in the feature-specific server
   attack module. The core performs four fixed traces, native target selection
@@ -452,11 +546,12 @@ Next bounded server work:
    Shockroach normal combat, timed/thrown/primed schedules, explosion and
    checked new-weapon Use/pickup are staged without a factory. Complete the
    weapon and its living-drop integration before exposing that dependency.
-3. Complete primary and secondary attack integration with projectile, area
-   and four-slot muzzle helpers. Priming, idle/decay, depletion and cleanup
-   are now connected; underwater primary must call the actual secondary
-   path after its first charge cost. SevenKewp's conventional 10-charge/recharging shockrifle is not a
-   drop-in implementation of the native 100-charge priming/depletion behavior.
+3. Integrate the prepared living drop with an explicit ownership commit/
+   caller policy, then finish the prediction/generic-empty-event contract.
+   F131 connects primary, secondary, priming,
+   idle/decay and depletion with the existing projectile/area/muzzle cores.
+   SevenKewp's conventional 10-charge/recharging shockrifle is not a drop-in
+   implementation of the native 100-charge priming/depletion behavior.
 4. Test primary/secondary/depletion/holster/drop transitions before expanding
    to other unfinished weapons and entities.
 

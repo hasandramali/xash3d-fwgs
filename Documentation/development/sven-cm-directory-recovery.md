@@ -1,5 +1,10 @@
 # Steam TCP CM directory recovery
 
+Follow-up (2026-12-16): the next supplied log reaches CM authentication but
+receives ServiceUnavailable (20). Account-logon failover and authenticated
+endpoint promotion are documented in `sven-cm-logon-recovery.md`; the original
+directory-only observations below remain historical.
+
 ## Observed failure (2026-12-13)
 
 xash_logs.txt reports `Steam Directory returned 0 TCP CM servers`, followed

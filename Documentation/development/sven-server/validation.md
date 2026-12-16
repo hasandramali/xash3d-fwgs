@@ -4,6 +4,98 @@ Historical per-slice run logs have been condensed. Tests and their fixtures
 remain the executable record; the snapshot retains pinned static evidence.
 Passing a build or extracted-method test is not a live compatibility result.
 
+## F133 — standalone manual-drop dispatch
+
+Run `python -m unittest discover -s scripts/tests -p
+'test_sven_server_uzi_weapon.py' -v` on one shell line. The extraction uses the
+actual new base enum/default method and actual DropPlayerItem, plus actual
+EHANDLE and box methods. ASan/UBSan executes both timer models for terminal
+success/failure, unhandled box fallback, recursive drop, callback deletion of
+owner/weapon and mutations of inventory link, owner, ID and serial. Rules and
+weaponstay rejection do not call the hook. Handled results allocate no box,
+switch no weapon and leave reserve ammo to the handler. Existing Uzi cases
+exercise unchanged single/dual packing and failure paths in the same run.
+
+A source boundary test verifies the hook is server-only and neither strip nor
+the destruction-oriented Drop calls it. This does not execute the full strip
+lifecycle or a native manual-command caller. No shockrifle override or live
+conversion is claimed: create/detach/commit remains the next slice.
+
+The focused group passes all three tests in 13.697 seconds. Android ARM64 Waf
+server and non-VGUI client builds link successfully in 81.831 and 40.154 seconds
+respectively, with pre-existing warnings. Regenerated inventory matches after
+four player.cpp registration source-line shifts; entity counts are unchanged.
+Live gameplay, complete strip/death lifecycle, ARMv7 and iOS remain untested.
+All 214 server-only regressions pass in 257.092 seconds. Both repositories
+pass git diff --check; the unrelated client touch-offset test was not changed
+or included in this server-only run.
+
+## F132 — staged living-drop preparation
+
+Three new test_sven_server_shock_drop tests check registration boundaries,
+actual preparation under ASan/UBSan and twelve portable velocity comparisons
+against the pinned native direction helpers. The native world test also now
+executes pitch/yaw helpers for six triples in both binaries; ELF sincosf is a
+controlled math-library boundary and Windows fsincos instructions execute in
+Unicorn. Portable AngleVectors is controlled by the engine-math fixture.
+
+Preparation checks include pre-Spawn origin/owner/yaw/spawnflag, post-Spawn
+velocity, touch clearing, activity and primed state, unchanged weapon/ammo/HUD
+and no global basis mutation. Entity creation failure and invalid inputs do
+not consume ownership. Weapon deletion is injected during allocation, typed
+construction, Spawn, direction and activity boundaries. Other scenarios
+cover owner serial changes, lost owner binding, Holster/removal cancellation,
+nonfinite callback values, child deletion/reuse, map change and recursive
+drop/primary/secondary attempts. They verify pending-child cleanup and that
+reused slots are not removed.
+
+The test GetClassPtr/Spawn/activity boundaries use a minimal typed creature;
+this harness does not run the real AI/model/physics. The real shockroach has
+separate existing sanitizer/native tests. Neither factory is registered.
+No inventory detach or generic Drop policy is enabled by these tests, and
+no native allocation-failure detach parity or original save/load is claimed.
+
+Initial checks: three preparation tests passed in 14.201 seconds; four
+shockrifle tests passed in 22.555 seconds. The ARM64 server linked successfully
+in 3.665 seconds. The final server-only test discovery passed all 213 tests
+in 184.843 seconds, including the explicit non-null Spawn touch callback
+that must be cleared. Regenerated inventory JSON matches the snapshot.
+The general client suite was not rerun; its unrelated touch-offset expectation
+reported under F131 remains outside this server change.
+
+## F131 — staged secondary entry, continuation and underwater integration
+
+The entry oracle executes both pinned original functions for the existing
+nine-case state/charge/FL_INWATER matrix and returns observations. A new
+actual-class sanitizer test compares fourteen non-depleting records against
+the portable state, remaining charge, weapon volume, clocks, ordered sounds,
+muzzle/empty calls and trace counts. The arc's independent consume deadline
+is held in the future and traces miss, isolating entry from damage/consumption
+which is compared separately by F130. The four low-water records cross an
+intercepted native depletion boundary and are not declared portable parity.
+
+Additional actual-class scenarios cover startup without immediate arcs,
+first/equal/future continuation clocks, five-charge cost on every FL_INWATER
+invocation, combined primary twenty plus secondary five, low-charge removal
+without an unsafe tail, missing muzzle resources and no repeated presentation
+creation. Weapon deletion is injected during gun position, vector building,
+startup sound, muzzle creation, trace and event callbacks. Cancellation tests
+cover active-item/serial/map-generation changes, Holster during startup and
+nonfinite callback clock values; reentrant attacks are rejected. Invalid
+owner/ammo/event/state/clock/angle cases leave ammo and presentation alone.
+
+The native generic empty virtual remains an explicit inherited/prediction
+boundary, not a claim that the existing HLSDK dry-fire sound equals Sven's
+generic event. Neither weapon nor shockroach factory is activated. Native
+world combat, arbitrary nested damage isolation, actual save/load, full
+prediction and ARMv7/iOS device testing remain open.
+
+General validation: 260 tests ran in 200.919 seconds; 259 passed. The one
+failure is test_sven_touch_orbit's existing -16 camera-offset expectation
+against the SDK's already-committed -15 setting, outside this server change.
+The ARM64 server build passes (2.650-second initial link, 1.090-second final
+guard rebuild); regenerated inventory JSON matches the checked-in snapshot.
+
 ## F130 — staged continuous-beam core
 
 `test_sven_server_shock_weapon.py` compiles the actual class, primary and new

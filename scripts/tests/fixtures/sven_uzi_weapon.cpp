@@ -152,6 +152,7 @@ public:
     virtual int iItemSlot(){if(slotHook)slotHook();return 2;}
     int iFlags(){return itemFlags;}
     const char *pszAmmo1(){return "9mm";}
+    ACTUAL_STANDALONE_DROP
     virtual BOOL HasExtraDrop()const{return FALSE;}
     virtual BOOL PackDrop(CWeaponBox *);
     void CheckRespawn();
@@ -237,6 +238,77 @@ int DispatchSpawn(edict_t *entry){
 }
 ACTUAL_METHODS
 bool Near(float left,float right){return std::fabs(left-right)<0.001f;}
+class StandaloneItem : public CBasePlayerWeapon {
+public:
+    StandaloneDropResult result=DROP_FAILED;
+    int calls=0;
+    std::function<StandaloneDropResult()> action;
+    StandaloneDropResult DropStandalone()override{
+        auto callback=action;
+        calls++;
+        return callback?callback():result;
+    }
+};
+void SetupStandalone(StandaloneItem &weapon,CBasePlayer &owner){
+    owner.m_pActiveItem=&weapon;owner.m_rgpPlayerItems[2]=&weapon;
+    weapon.m_pPlayer=&owner;weapon.m_iId=28;weapon.pev->classname="standalone_test";
+    owner.pev->weapons=1u<<28;owner.m_rgAmmo[1]=7;
+}
+void TestStandaloneDrop(){
+    assert(!lastBox);
+    {
+        CBasePlayer owner;StandaloneItem weapon;SetupStandalone(weapon,owner);
+        weaponstay.value=1;owner.DropPlayerItem(nullptr);weaponstay.value=0;
+        rules.multiplayer=false;owner.DropPlayerItem(nullptr);rules.multiplayer=true;
+        assert(!weapon.calls&&!lastBox&&!owner.m_fWeaponDropInProgress);
+    }
+    for(auto result:{CBasePlayerItem::DROP_FAILED,CBasePlayerItem::DROP_SUCCEEDED}){
+        CBasePlayer owner;StandaloneItem weapon;SetupStandalone(weapon,owner);
+        weapon.result=result;int switches=rules.switches;auto size=world.size();
+        owner.DropPlayerItem(nullptr);
+        assert(weapon.calls==1&&!lastBox&&world.size()==size&&rules.switches==switches);
+        assert(owner.m_rgAmmo[1]==7&&owner.pev->weapons==(1u<<28));
+        assert(weapon.m_pPlayer==&owner&&owner.m_rgpPlayerItems[2]==&weapon);
+        assert(!owner.m_fWeaponDropInProgress);
+    }
+    {
+        CBasePlayer owner;StandaloneItem weapon;SetupStandalone(weapon,owner);
+        weapon.action=[&](){owner.DropPlayerItem(nullptr);return CBasePlayerItem::DROP_FAILED;};
+        owner.DropPlayerItem(nullptr);assert(weapon.calls==1&&!lastBox&&!owner.m_fWeaponDropInProgress);
+    }
+    for(bool handled:{false,true})for(bool deleteOwner:{false,true}){
+        auto *owner=new CBasePlayer;auto *weapon=new StandaloneItem;SetupStandalone(*weapon,*owner);
+        weapon->action=[&](){
+            if(deleteOwner){delete owner;owner=nullptr;}else {delete weapon;weapon=nullptr;}
+            return handled?CBasePlayerItem::DROP_SUCCEEDED:CBasePlayerItem::DROP_NOT_HANDLED;
+        };
+        owner->DropPlayerItem(nullptr);assert(!lastBox);
+        if(owner){assert(!owner->m_fWeaponDropInProgress);delete owner;}
+        if(weapon)delete weapon;
+    }
+    for(int mutation=0;mutation<4;mutation++){
+        CBasePlayer owner;StandaloneItem weapon;SetupStandalone(weapon,owner);
+        weapon.action=[&](){
+            if(mutation==0)owner.m_rgpPlayerItems[2]=nullptr;
+            if(mutation==1)weapon.m_pPlayer=nullptr;
+            if(mutation==2)weapon.m_iId=29;
+            if(mutation==3)weapon.entry->serialnumber++;
+            return CBasePlayerItem::DROP_NOT_HANDLED;
+        };
+        owner.DropPlayerItem(nullptr);assert(!lastBox&&!owner.m_fWeaponDropInProgress);
+        assert(owner.m_rgAmmo[1]==7);
+    }
+    {
+        CBasePlayer owner;StandaloneItem weapon;SetupStandalone(weapon,owner);
+        weapon.result=CBasePlayerItem::DROP_NOT_HANDLED;
+        owner.DropPlayerItem(nullptr);
+        assert(weapon.calls==1&&lastBox&&lastBox->m_rgpPlayerItems[2]==&weapon);
+        assert(!weapon.m_pPlayer&&owner.m_rgAmmo[1]==4&&!(owner.pev->weapons&(1u<<28)));
+        assert(!owner.m_fWeaponDropInProgress);
+        lastBox->m_rgpPlayerItems[2]=nullptr;
+    }
+    world.clear();lastBox=nullptr;
+}
 void Setup(CSvenUzi &weapon,CBasePlayer &owner,bool dual=false){
     globals.time=100;weapon.pev->classname=dual?"weapon_uziakimbo":"weapon_uzi";weapon.Spawn();
     assert(weapon.AddToPlayer(&owner));owner.m_pActiveItem=&weapon;owner.m_rgAmmo[1]=100;
@@ -244,6 +316,7 @@ void Setup(CSvenUzi &weapon,CBasePlayer &owner,bool dual=false){
     weapon.m_iClip=32;weapon.m_flNextPrimaryAttack=weapon.m_flNextSecondaryAttack=100;
 }
 int main(){
+    TestStandaloneDrop();
     for(bool dual:{false,true}){
         CSvenUzi weapon;CBasePlayer owner;Setup(weapon,owner,dual);ItemInfo info={};weapon.GetItemInfo(&info);
         assert(info.iId==17 && info.iSlot==1 && info.iPosition==3 && info.iMaxClip==32 && info.iMaxAmmo1==250);

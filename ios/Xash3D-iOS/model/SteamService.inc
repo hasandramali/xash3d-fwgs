@@ -120,6 +120,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
 - (void)handleBroker:(int)socket;
 - (void)becameActive;
 - (BOOL)librarySessionActive:(NSUInteger)session;
+- (void)connectCM:(uint64_t)generation excluding:(NSSet<NSString *> *)excluded;
 - (BOOL)ownsSvenForSession:(NSUInteger)session;
 - (void)checkSvenLibrary:(NSUInteger)session;
 @end
@@ -132,6 +133,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     std::atomic<NSUInteger> _librarySession;
     std::atomic<bool> _connected;
     std::mutex _pendingMutex, _brokerMutex, _ticketMutex;
+    std::recursive_mutex _cmLifecycleMutex;
     std::map<uint64_t, std::shared_ptr<SteamPending>> _pending;
     std::deque<Buffer> _tokens;
     std::map<uint64_t, std::string> _friendAddresses;
@@ -205,11 +207,13 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     self.busy = NO; self.guardKind = @""; self.status = [NSString stringWithUTF8String:message] ?: @"Steam connection failed"; [self notify];
 }
 - (void)closeConnection {
+    std::lock_guard<std::recursive_mutex> lifecycle(_cmLifecycleMutex);
+    SteamCMClient *previous = _cm; _cm = nil;
     _connected = false; self.loggedIn = NO;
     ++_librarySession; self.svenLibraryPromptPending = NO;
     [self closeP2P:-1 request:0];
     if (_heartbeat) { dispatch_source_cancel(_heartbeat); _heartbeat = nil; }
-    [_cm disconnect];
+    [previous disconnect];
     {
         std::lock_guard<std::mutex> lock(_pendingMutex);
         _tokens.clear(); _friendAddresses.clear();
@@ -220,18 +224,28 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     @synchronized (self) { _boundServerID = 0; _boundPort = 0; _boundAddress.clear(); _boundToken.clear(); }
 }
 - (void)connectCM:(uint64_t)generation {
+    [self connectCM:generation excluding:[NSSet set]];
+}
+- (void)connectCM:(uint64_t)generation excluding:(NSSet<NSString *> *)excluded {
     if (generation != _generation) throw std::runtime_error("Steam login cancelled");
-    [self closeConnection];
-    _steamID = 0x0110000100000000ULL; _sessionID = 0;
     SteamCMClient *client = [[SteamCMClient alloc] initWithOnStatus:nil];
-    client->_currentSteamId = _steamID; _cm = client;
+    client->_excludedEndpoints = excluded;
+    {
+        std::lock_guard<std::recursive_mutex> lifecycle(_cmLifecycleMutex);
+        [self closeConnection];
+        _steamID = 0x0110000100000000ULL; _sessionID = 0;
+        client->_currentSteamId = _steamID; _cm = client;
+    }
     NSError *error = nil;
     if (![client connectWithError:&error] || ![client negotiateEncryptionWithError:&error])
         throw std::runtime_error(SteamUTF8(error.localizedDescription ?: @"Could not connect to Steam"));
-    if (generation != _generation) { [client disconnect]; throw std::runtime_error("Steam login cancelled"); }
     timeval timeout = {}; setsockopt(client->_sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     client->_readDeadline = UINT64_MAX;
-    _connected = true;
+    {
+        std::lock_guard<std::recursive_mutex> lifecycle(_cmLifecycleMutex);
+        if (generation != _generation || _cm != client) { [client disconnect]; throw std::runtime_error("Steam login cancelled"); }
+        _connected = true;
+    }
     { std::lock_guard<std::mutex> lock(_pendingMutex); _tokens.clear(); _friendAddresses.clear(); }
     Buffer hello; number(hello, 1, 65581);
     [client sendProtobufMsg:9805 body:hello header:header(_steamID, 0)];
@@ -243,6 +257,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
                 try { [self receive:message body:body header:protoHeader client:client]; }
                 catch (const std::exception &error) { NSLog(@"Steam: rejected malformed message %d: %s", message, error.what()); }
             }
+            std::lock_guard<std::recursive_mutex> lifecycle(self->_cmLifecycleMutex);
             if (generation == self->_generation && client == self->_cm) {
                 BOOL restore = self.loggedIn && self.autoConnect;
                 [self closeConnection];
@@ -282,6 +297,8 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     return reply.body;
 }
 - (void)receive:(int)message body:(const Buffer &)body header:(const Buffer &)protoHeader client:(SteamCMClient *)client {
+    std::lock_guard<std::recursive_mutex> lifecycle(_cmLifecycleMutex);
+    if (client != _cm) return;
     if (message == 1) {
         auto packets = [client parseMultiMessage:body];
         for (NSDictionary *packet in packets) {
@@ -340,15 +357,68 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     dispatch_resume(_heartbeat);
 }
 - (void)tokenLogin:(NSDictionary *)credentials generation:(uint64_t)generation {
-    if (!_connected) [self connectCM:generation];
-    Buffer body; number(body, 1, 65581); number(body, 5, 1771); text(body, 6, "english"); number(body, 7, uint64_t(int64_t(-600)));
-    number(body, 8, 1); text(body, 50, SteamUTF8(credentials[@"account"])); text(body, 108, SteamUTF8(credentials[@"refresh"]));
-    text(body, 96, "SvenClient iOS"); number(body, 102, 1);
-    uint32_t privateIP = SteamLocalIPv4(_cm->_sock) ^ 0xbaadf00d;
-    number(body, 2, privateIP); Buffer address; fixed(address, 1, privateIP, 4); data(body, 11, address);
-    auto response = [self request:5514 body:body method:"" expected:751 timeout:90];
-    if (generation != _generation) throw std::runtime_error("Steam login cancelled");
-    if (value(response.body, 1) != 1) throw std::runtime_error("Steam rejected the saved session. Please sign in again.");
+    const uint64_t deadline = milliseconds() + 120000;
+    NSMutableSet<NSString *> *attempted = [NSMutableSet set];
+    SteamReply response;
+    SteamCMClient *authenticatedClient = nil;
+    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+        if (generation != _generation) throw std::runtime_error("Steam login cancelled");
+        SteamCMClient *client = nil;
+        try {
+            if (!_connected) [self connectCM:generation excluding:attempted];
+            client = _cm;
+            if (!client) throw std::runtime_error("Steam connection interrupted");
+            NSString *endpoint = [NSString stringWithFormat:@"%@:%d", client->_cmHost, client->_cmPort];
+            [attempted addObject:endpoint];
+            if (milliseconds() >= deadline) throw std::runtime_error("Steam sign-in recovery timed out. Please try again later.");
+            Buffer body; number(body, 1, 65581); number(body, 5, 1771); text(body, 6, "english"); number(body, 7, uint64_t(int64_t(-600)));
+            number(body, 8, 1); text(body, 50, SteamUTF8(credentials[@"account"])); text(body, 108, SteamUTF8(credentials[@"refresh"]));
+            text(body, 96, "SvenClient iOS"); number(body, 102, 1);
+            uint32_t privateIP = SteamLocalIPv4(client->_sock) ^ 0xbaadf00d;
+            number(body, 2, privateIP); Buffer address; fixed(address, 1, privateIP, 4); data(body, 11, address);
+            uint64_t now = milliseconds();
+            int timeout = int(std::min<uint64_t>(30, std::max<uint64_t>(1, (deadline > now ? deadline - now : 0) / 1000)));
+            response = [self request:5514 body:body method:"" expected:751 timeout:timeout];
+            if (value(response.body, 1, 2) == 1 && (!_connected || _cm != client))
+                throw std::runtime_error("Steam disconnected during sign-in");
+        } catch (const std::exception &) {
+            if (generation != _generation) throw;
+            if (client && client->_cmHost.length)
+                [NSUserDefaults.standardUserDefaults setDouble:NSDate.date.timeIntervalSince1970 forKey:CMFailureKey(client->_cmHost, client->_cmPort)];
+            [self closeConnection];
+            if (attempt == 3 || milliseconds() >= deadline) throw;
+            if (attempt == 2) {
+                @synchronized ([GameDataDownloader class]) { gCMDirectoryCache = nil; gCMDirectoryCachedAt = 0; }
+            }
+            [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
+            continue;
+        }
+        if (generation != _generation) throw std::runtime_error("Steam login cancelled");
+        int result = int(value(response.body, 1, 2));
+        if (result == 1) {
+            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+            [defaults removeObjectForKey:CMFailureKey(client->_cmHost, client->_cmPort)];
+            [defaults setObject:[NSString stringWithFormat:@"%@:%d", client->_cmHost, client->_cmPort] forKey:@"steam_cm_authenticated_endpoint"];
+            authenticatedClient = client;
+            break;
+        }
+        if (result != 20 && result != 48) {
+            if (result == 84) throw std::runtime_error("Too many Steam login attempts. Please try again later.");
+            throw std::runtime_error("Steam rejected the saved session. Please sign in again.");
+        }
+        [NSUserDefaults.standardUserDefaults setDouble:NSDate.date.timeIntervalSince1970 forKey:CMFailureKey(client->_cmHost, client->_cmPort)];
+        [self closeConnection];
+        if (attempt == 3 || milliseconds() >= deadline)
+            throw std::runtime_error("Steam sign-in is temporarily unavailable. Please try again later.");
+        logToFile(@"Steam CM temporarily unavailable (result=%d); trying another endpoint", result);
+        if (attempt == 2) {
+            @synchronized ([GameDataDownloader class]) { gCMDirectoryCache = nil; gCMDirectoryCachedAt = 0; }
+        }
+        [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
+    }
+    std::lock_guard<std::recursive_mutex> lifecycle(_cmLifecycleMutex);
+    if (generation != _generation || !_connected || _cm != authenticatedClient)
+        throw std::runtime_error("Steam disconnected during sign-in. Please try again.");
     NSUInteger session = ++_librarySession;
     self.svenLibraryPromptPending = NO;
     self.loggedIn = YES; self.busy = NO; self.guardKind = @""; self.accountName = credentials[@"account"] ?: @"";

@@ -3587,7 +3587,7 @@
         {
           "class": "CInfoIntermission",
           "source": "dlls/player.cpp",
-          "line": 5558
+          "line": 5562
         }
       ],
       "status": "not reviewed"
@@ -4473,7 +4473,7 @@
         {
           "class": "CDeadHEV",
           "source": "dlls/player.cpp",
-          "line": 5175
+          "line": 5179
         }
       ],
       "status": "not reviewed"
@@ -5150,7 +5150,7 @@
         {
           "class": "CRevertSaved",
           "source": "dlls/player.cpp",
-          "line": 5461
+          "line": 5465
         }
       ],
       "status": "not reviewed"
@@ -5170,7 +5170,7 @@
         {
           "class": "CStripWeapons",
           "source": "dlls/player.cpp",
-          "line": 5313
+          "line": 5317
         }
       ],
       "status": "not reviewed"
@@ -6826,9 +6826,9 @@
     "local_core": {
       "source": "dlls/sven_shockrifle.cpp",
       "factory_registered": false,
-      "implemented": ["world spawn/resources/metadata", "exclusive hold flag", "checked owner binding", "charge arithmetic/depletion transition result", "strict single-step low-charge decay", "deploy", "holster/beam cleanup", "remove cleanup", "own save fields", "primed postframe effects", "idle decay/animation", "idempotent depletion explosion/detach", "primary projectile firing and guarded underwater secondary dispatch", "four-trace beam damage/armor/area/consumption core"],
-      "pending": ["secondary startup/continuation and underwater discharge integration", "roach conversion/drop", "complete prediction contract", "live save/load"],
-      "charge_api": "SpendCharges/DecayCharge return a depletion transition; WeaponIdle, empty ItemPostFrame, primary and beam core execute guarded Deplete; secondary entry remains pending",
+      "implemented": ["world spawn/resources/metadata", "exclusive hold flag", "checked owner binding", "charge arithmetic/depletion transition result", "strict single-step low-charge decay", "deploy", "holster/beam cleanup", "remove cleanup", "own save fields", "primed postframe effects", "idle decay/animation", "idempotent depletion explosion/detach", "primary projectile firing and guarded underwater secondary dispatch", "four-trace beam damage/armor/area/consumption core", "secondary startup/continuation, muzzle presentation and underwater discharge integration", "living-drop preparation: typed spawn, view-angle throw, touch/activity and primed state"],
+      "pending": ["shockrifle standalone override/ownership commit integration", "complete prediction contract", "live save/load"],
+      "charge_api": "SpendCharges/DecayCharge return a depletion transition; WeaponIdle, empty ItemPostFrame, primary, secondary entry and beam core execute guarded Deplete",
       "recharge_cvar_meaning": "cached 0..20 armor increment used by secondary; not ammo regeneration"
     },
     "idle_contract": {
@@ -6938,7 +6938,8 @@
       "activity": 8,
       "primed_conversion": "sets native roach state byte and sends SRPrimedOff to owner",
       "native_failure": "conversion path still calls base detach and returns zero if roach factory fails",
-      "status": "both native bodies executed with controlled engine/factory/AI boundaries; local shockroach and complete weapon hookup pending"
+      "status": "both native bodies executed with controlled engine/factory/AI boundaries; portable living-drop preparation and generic manual-drop dispatch tested; shockrifle detach hookup pending",
+      "portable_preparation": "dlls/sven_shockrifle_drop.cpp: CreateLivingDrop/BuildLivingDrop; no generic Drop override or factory activation"
     },
     "metadata": {
       "server.so": "0x004dc710",
@@ -6998,8 +6999,8 @@
       ]
     },
     "secondary_contract": {
-      "status": "paired native entry/arc oracle and portable beam core tested; staged secondary entry and registered weapon pending",
-      "portable_helper": "dlls/sven_shockrifle_attack.cpp: FireBeam/TraceBeams, private staged core without a factory or secondary override",
+      "status": "paired native entry/arc oracle and portable startup/continuation/water integration tested; registered weapon and living drop pending",
+      "portable_helper": "dlls/sven_shockrifle_attack.cpp: SecondaryAttack/RunSecondary/FireSecondary and FireBeam/TraceBeams, staged class without a factory",
       "entries": {
         "server.so": "0x004df488",
         "server.dll": "0x102442d0"
