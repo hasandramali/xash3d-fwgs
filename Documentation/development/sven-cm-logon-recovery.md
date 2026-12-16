@@ -99,7 +99,7 @@ remain sticky across launches even though directory discovery worked.
   through a recursive lifecycle mutex and checks the concrete CM client.
 
 No Steam endpoints, keys, account tokens or protocol versions were changed to
-"fix" result 20. No authentication bypass or WebSocket transport was added.
+"fix" result 20. At that stage no authentication bypass or WebSocket transport was added.
 Anonymous downloader logon does not gain this account-token retry loop; it
 continues to share directory discovery and endpoint failure ordering. General
 Steam outages and networks blocking every supported TCP endpoint cannot be
@@ -125,3 +125,60 @@ until after a replacement connection is established. git diff --check passes.
 No real account login, full APK build, Xcode build or device test is claimed.
 No server/client gameplay, server rewrite files or GitLab copy is changed by
 this follow-up. Prior server changes in the working tree are preserved.
+
+## 2026-12-16: Android secure WebSocket transport
+
+The newer `xash_logs.txt` proves TCP endpoint rotation and encrypted channel
+initialization work, but three CMs return `ServiceUnavailable` (20) to account
+logon. One additional peer closes during the handshake. Increasing TCP retries
+alone does not establish a remedy. The log does not establish an expired token
+or a global Steam outage either.
+The user also reports that signing out and performing a fresh login produces
+`Steam connection interrupted`; this is not limited to stored-session reuse.
+
+Updated local JavaSteam reference: commit `563d415`. Relevant changes include
+`6dcf63a` and `36fa208`; inspect `WebSocketConnection.kt`,
+`IConnectionFactory.java`, `SteamUser.kt` and `CMClient.java`. Its default factory
+prefers a secure WebSocket CM. This path uses TLS plus binary Steam PDUs at
+`/cmsocket/`, without the TCP `VT01` prefix or RSA/AES channel envelope.
+JavaSteam disables periodic WebSocket pings because CMs do not answer them;
+application-level Steam heartbeats remain necessary.
+
+Android now supports this same transport boundary using pinned OkHttp 4.12.0
+and its normal platform certificate/hostname verification. No Steam TLS key,
+custom trust policy, authentication bypass or hardcoded WebSocket mirror is
+introduced. HTTPS-to-HTTP redirects are disallowed. Discovery requests the
+official `cmtype=websockets` directory, caches valid results for 30 minutes,
+and promotes the last **authenticated** WSS endpoint separately from TCP.
+WSS is preferred even with an older saved TCP mirror preference; the manual
+TCP selection remains honored when falling back to TCP. Logon 20/48 or
+transport failure switches transport preference within the existing bounded
+four-attempt recovery. Credentials are preserved.
+
+Each WSS instance owns its callback state and teardown. Incoming queue limits
+are 64 messages, 4 MB total and 1 MB per message. Overflow closes the session
+rather than discarding arbitrary PDUs. Closing wakes blocked reads and cancels
+the underlying connection. There is no periodic WS ping worker. The actual
+route's local socket address remains available to the existing auth-ticket
+construction, rather than substituting a CM server's address. The common PDU
+parser also rejects negative protobuf header lengths and truncated binary
+headers. Two pre-existing EResult constants were corrected against Steam's
+enumeration: DuplicateRequest=29 and InvalidLoginAuthCode=65.
+
+Validation extends the actual-method JVM fixtures to execute WSS/TCP failover,
+manual preference, authentication-only promotion, directory filtering/cache
+and stale-reader protection. `test_sven_cm_websocket.py` compiles the actual
+transport plus actual manager framing methods, testing raw binary frames,
+TCP framing, malformed headers, queue limits, failure wakeups and late callbacks.
+Set `SVEN_OKHTTP_TEST_CLASSPATH` to the OkHttp 4.12.0 and Okio JVM 3.6.0 jars
+to run this optional library-backed test. The tests never download dependencies
+or transmit account credentials.
+The seven targeted CM tests pass with the library-backed transport test enabled.
+
+A separate opt-in anonymous probe uses the actual transport against dynamic
+official directory endpoints. Anonymous logon succeeded over verified TLS on
+two CMs, with the connected socket's local IPv4 available to ticket construction.
+This verifies the new wire path, **not** the user's refresh token or broker
+authorization. A full APK build, real account sign-in and device reconnect
+remain to be tested. The iOS transport remains TCP in this change; no iOS WSS
+parity or server/client gameplay change is claimed.

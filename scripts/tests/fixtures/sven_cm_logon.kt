@@ -50,9 +50,12 @@ object Network {
     val handshakeInput = mutableMapOf<Pair<String, Int>, ByteArray>()
     val handshakeErrors = mutableMapOf<Pair<String, Int>, Throwable>()
     val handshakes = mutableListOf<Pair<String, Int>>()
+    val webSockets = mutableListOf<Pair<String, Int>>()
+    val unreachableWebSockets = mutableSetOf<Pair<String, Int>>()
     fun reset(vararg results: Any) {
         tried.clear(); unreachable.clear(); replies.clear(); replies.addAll(results.toList())
         handshakeInput.clear(); handshakeErrors.clear(); handshakes.clear()
+        webSockets.clear(); unreachableWebSockets.clear()
         SystemClock.now = 0
     }
 }
@@ -76,6 +79,14 @@ class Socket {
 }
 object R { object string { const val steam_invalid_credentials = 1 } }
 class Context { fun getString(identifier: Int) = "Invalid credentials" }
+class SteamCMWebSocket {
+    val readGate = CountDownLatch(1)
+    fun open(host: String, port: Int) {
+        Network.webSockets.add(host to port)
+        if ((host to port) in Network.unreachableWebSockets) throw IOException("WSS unavailable")
+    }
+    fun close() { readGate.countDown() }
+}
 sealed class LoginState {
     object Success : LoginState()
     object NeedEmailCode : LoginState()
@@ -96,6 +107,7 @@ class Session(val prefs: Preferences = Preferences()) {
     var currentSteamId = 0L
     var currentSessionId = 0
     var currentCMEndpoint: Pair<String, Int>? = null
+    var cmWebSocket: SteamCMWebSocket? = null
     var socket: Socket? = null
     var input: InputStream? = null
     var output: ByteArrayOutputStream? = null
@@ -121,6 +133,10 @@ class Session(val prefs: Preferences = Preferences()) {
     var cacheRefreshes = 0
     var cmDirectoryCache = listOf("cached" to 27017)
     var cmDirectoryCachedAt = 123L
+    var wssDirectoryCache = emptyList<Pair<String, Int>>()
+    var wssDirectoryCachedAt = 0L
+    var wssDirectory = emptyList<Pair<String, Int>>()
+    fun webSocketCMServers() = wssDirectory
     var directory = (0..15).map { "cm$it.example" to 27017 }
     val used = mutableListOf<Pair<String, Int>>()
     val delays = mutableListOf<Long>()
@@ -135,6 +151,7 @@ class Session(val prefs: Preferences = Preferences()) {
     fun doHandshake() {
         val endpoint = checkNotNull(currentCMEndpoint)
         Network.handshakes.add(endpoint)
+        if (cmWebSocket != null) { encrypted = false; return }
         Network.handshakeErrors[endpoint]?.let { throw it }
         Network.handshakeInput[endpoint]?.let { bytes ->
             input = ByteArrayInputStream(bytes)
@@ -150,6 +167,10 @@ class Session(val prefs: Preferences = Preferences()) {
     fun closeP2P() { disconnects++ }
     fun scheduleReconnect() { error("unexpected reconnect during pre-logon recovery") }
     fun readPacket(): Int {
+        cmWebSocket?.let {
+            it.readGate.await()
+            throw IOException("WebSocket closed")
+        }
         val source = socket ?: throw IOException("no socket")
         while (true) {
             try { source.readGate.await(); break }
@@ -183,6 +204,7 @@ class Session(val prefs: Preferences = Preferences()) {
     }
     fun exact(length: Int) = readExact(length)
     suspend fun connectOnly(excluded: Set<Pair<String, Int>> = emptySet()) { connectSocket(excluded) }
+    suspend fun bootstrapTCP() { connectSocket(); doHandshake(); startReader() }
     fun recent(host: String, port: Int) = hasRecentCMFailure(host, port)
     ACTUAL_CONNECT
     ACTUAL_ORDERING
@@ -198,6 +220,51 @@ class Session(val prefs: Preferences = Preferences()) {
 fun main() = runBlocking {
     val bad = "cm0.example" to 27017
     val good = "cm1.example" to 27017
+    val web = "cm-web.example" to 443
+    run {
+        Network.reset(1)
+        val session = Session()
+        session.wssDirectory = listOf(web)
+        session.connect()
+        check(session.cmWebSocket != null && !session.encrypted && session.connected)
+        check(session.prefs.values["last_wss_cm_host"] == null)
+        check(session.login() == 1 && session.used == listOf(web) && Network.tried.isEmpty())
+        check(session.prefs.values["last_wss_cm_host"] == web.first)
+        check(session.prefs.values["last_cm_host"] == null)
+    }
+    run {
+        Network.reset(20, 1)
+        val session = Session()
+        session.wssDirectory = listOf(web)
+        session.prefs.values["preferred_cm_host"] = bad.first
+        session.prefs.values["preferred_cm_port"] = bad.second
+        check(session.login() == 1 && session.used == listOf(web, bad))
+        check(session.cmWebSocket == null && session.recent(web.first, web.second))
+    }
+    run {
+        Network.reset(20, 1)
+        val session = Session()
+        session.wssDirectory = listOf(web)
+        session.bootstrapTCP()
+        check(session.login() == 1 && session.used == listOf(bad, web))
+        check(session.cmWebSocket != null && session.recent(bad.first, bad.second))
+    }
+    run {
+        Network.reset(20, 1)
+        val session = Session()
+        session.wssDirectory = listOf(web)
+        check(session.login() == 1 && session.used == listOf(web, bad))
+        check(session.cmWebSocket == null && session.prefs.values["last_wss_cm_host"] == null)
+        check(session.recent(web.first, web.second))
+    }
+    run {
+        Network.reset(1)
+        Network.unreachableWebSockets.add(web)
+        val session = Session()
+        session.wssDirectory = listOf(web)
+        check(session.login() == 1 && session.used == listOf(bad))
+        check(session.recent(web.first, web.second))
+    }
     for (partial in listOf(byteArrayOf(), byteArrayOf(1, 2))) {
         Network.reset(1)
         Network.handshakeInput[bad] = partial
@@ -276,7 +343,7 @@ fun main() = runBlocking {
         Network.reset(1)
         check(second.login() == 1 && Network.tried == listOf(good))
     }
-    for (terminal in listOf(5, 43, 63, 84, 85, 88, 89)) {
+    for (terminal in listOf(5, 43, 63, 65, 84, 85, 88, 89)) {
         Network.reset(terminal)
         val session = Session()
         check(session.login() == terminal && session.sends == 1 && session.disconnects == 0)

@@ -96,8 +96,8 @@ class SteamAuthManager(private val ctx: Context) {
         private const val ER_LOGIN_DENIED_NEED_TWO_FACTOR = 85
         private const val ER_TWO_FACTOR_CODE_MISMATCH = 88
         private const val ER_TWO_FACTOR_ACTIVATION_CODE_MISMATCH = 89
-        private const val ER_DUPLICATE_REQUEST = 23
-        private const val ER_INVALID_LOGIN_AUTH_CODE = 56
+        private const val ER_DUPLICATE_REQUEST = 29
+        private const val ER_INVALID_LOGIN_AUTH_CODE = 65
 
         private const val PROTOCOL_VERSION = 65581
         private const val CLIENT_OS_TYPE_ANDROID_UNKNOWN = -500
@@ -277,6 +277,7 @@ class SteamAuthManager(private val ctx: Context) {
     @Volatile private var readerThread: Thread? = null
     private val readerStateLock = Any()
     @Volatile private var currentCMEndpoint: Pair<String, Int>? = null
+    @Volatile private var cmWebSocket: SteamCMWebSocket? = null
     @Volatile private var connected = false
     @Volatile private var loggedIn = false
         set(value) {
@@ -1349,13 +1350,62 @@ class SteamAuthManager(private val ctx: Context) {
         }
     }
 
+    @Volatile private var wssDirectoryCache: List<Pair<String, Int>> = emptyList()
+    @Volatile private var wssDirectoryCachedAt = 0L
+
+    private fun webSocketCMServers(): List<Pair<String, Int>> {
+        val age = System.currentTimeMillis() - wssDirectoryCachedAt
+        if (wssDirectoryCache.isEmpty() || age !in 0 until TimeUnit.MINUTES.toMillis(30)) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL("https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=websockets&maxcount=20")
+                    .openConnection() as HttpURLConnection
+                connection.connectTimeout = 5_000
+                connection.readTimeout = 5_000
+                val response = connection.inputStream.bufferedReader().use { it.readText() }
+                val servers = org.json.JSONObject(response).getJSONObject("response").getJSONArray("serverlist")
+                val endpoints = buildList {
+                    for (index in 0 until servers.length()) {
+                        val server = servers.optJSONObject(index) ?: continue
+                        if (server.optString("type") != "websockets") continue
+                        val endpoint = server.optString("endPoint").ifBlank { server.optString("endpoint") }
+                        val separator = endpoint.lastIndexOf(':')
+                        if (separator <= 0) continue
+                        val host = endpoint.substring(0, separator).trim('[', ']')
+                        val port = endpoint.substring(separator + 1).toIntOrNull() ?: continue
+                        if (host.isNotBlank() && port in 1..65535) add(host to port)
+                    }
+                }.distinct()
+                if (endpoints.isNotEmpty()) {
+                    wssDirectoryCache = endpoints
+                    wssDirectoryCachedAt = System.currentTimeMillis()
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "Steam WebSocket directory unavailable: ${error.message}")
+            } finally {
+                connection?.disconnect()
+            }
+        }
+        val lastHost = prefs.getString("last_wss_cm_host", null)
+        val lastPort = prefs.getInt("last_wss_cm_port", 0)
+        val last = if (!lastHost.isNullOrBlank() && lastPort in 1..65535) listOf(lastHost to lastPort) else emptyList()
+        return (last + wssDirectoryCache).distinct().sortedBy { (host, port) -> hasRecentCMFailure(host, port) }
+    }
+
     // ------------------------------------------------------------------
     // CM connection + handshake
     // ------------------------------------------------------------------
 
-    private suspend fun connectSocket(excluded: Set<Pair<String, Int>> = emptySet()) = suspendCancellableCoroutine<Unit> { cont ->
+    private suspend fun connectSocket(
+        excluded: Set<Pair<String, Int>> = emptySet(),
+        preferWebSocket: Boolean = false
+    ) = suspendCancellableCoroutine<Unit> { cont ->
         var connectingSocket: Socket? = null
-        cont.invokeOnCancellation { try { connectingSocket?.close() } catch (_: Exception) { } }
+        var connectingWebSocket: SteamCMWebSocket? = null
+        cont.invokeOnCancellation {
+            try { connectingSocket?.close() } catch (_: Exception) { }
+            connectingWebSocket?.close()
+        }
         synchronized(readerStateLock) {
             encrypted = false
             currentCMEndpoint = null
@@ -1364,6 +1414,30 @@ class SteamAuthManager(private val ctx: Context) {
         }
         val attempted = mutableSetOf<Pair<String, Int>>()
         try {
+            if (preferWebSocket) {
+                for ((host, port) in webSocketCMServers().filter { it !in excluded }.take(2)) {
+                    if (!cont.isActive) return@suspendCancellableCoroutine
+                    val transport = SteamCMWebSocket()
+                    connectingWebSocket = transport
+                    try {
+                        transport.open(host, port)
+                        if (!cont.isActive) {
+                            transport.close()
+                            return@suspendCancellableCoroutine
+                        }
+                        cmWebSocket = transport
+                        currentCMEndpoint = host to port
+                        Log.i(TAG, "connected to Steam CM via WSS $host:$port")
+                        cont.resume(Unit)
+                        return@suspendCancellableCoroutine
+                    } catch (error: Exception) {
+                        transport.close()
+                        if (!cont.isActive) return@suspendCancellableCoroutine
+                        prefs.edit().putLong(cmFailureKey(host, port), System.currentTimeMillis()).apply()
+                        Log.w(TAG, "WSS connect failed $host:$port: ${error.message}")
+                    }
+                }
+            }
             fun tryConnect(host: String, port: Int): Boolean {
                 if (!cont.isActive || (host to port) in excluded || !attempted.add(host to port)) return false
                 try {
@@ -1447,7 +1521,8 @@ class SteamAuthManager(private val ctx: Context) {
 
     private fun markCMLogonSuccess() {
         currentCMEndpoint?.let { (host, port) ->
-            prefs.edit().putString("last_cm_host", host).putInt("last_cm_port", port)
+            val prefix = if (cmWebSocket != null) "last_wss_cm" else "last_cm"
+            prefs.edit().putString("${prefix}_host", host).putInt("${prefix}_port", port)
                 .remove(cmFailureKey(host, port)).apply()
         }
     }
@@ -1524,6 +1599,11 @@ class SteamAuthManager(private val ctx: Context) {
     }
 
     private fun doHandshake() {
+        if (cmWebSocket != null) {
+            encrypted = false
+            sendProtobufMsg(9805, buildClientHello(), buildProtoHeader(0L, 0))
+            return
+        }
         SecureRandom().nextBytes(sessionKey)
         encrypted = false
 
@@ -1612,6 +1692,8 @@ class SteamAuthManager(private val ctx: Context) {
                         prefs.edit().putBoolean("logged_in", false).apply()
                         try { heartbeatJob?.interrupt() } catch (_: Exception) { }
                         try { socket?.close() } catch (_: Exception) { }
+                        cmWebSocket?.close()
+                        cmWebSocket = null
                         gameConnectTokens.clear()
                         synchronized(ticketChangeLock) { ticketsByGame.clear() }
                         val failure = IOException("Connection to Steam was lost")
@@ -1897,11 +1979,14 @@ class SteamAuthManager(private val ctx: Context) {
     ): Int {
         val deadline = SystemClock.elapsedRealtime() + 120_000L
         val attempted = mutableSetOf<Pair<String, Int>>()
+        var preferWebSocket = true
         for (attempt in 0 until 4) {
             var phase = "connect"
+            var wasWebSocket = cmWebSocket != null
             try {
                 if (!connected) {
-                    connectSocket(attempted)
+                    connectSocket(attempted, preferWebSocket)
+                    wasWebSocket = cmWebSocket != null
                     phase = "handshake"
                     doHandshake()
                     startReader()
@@ -1919,6 +2004,7 @@ class SteamAuthManager(private val ctx: Context) {
                     return result
                 }
                 markCMLogonFailure()
+                preferWebSocket = !wasWebSocket
                 disconnect()
                 if (attempt == 3) return result
                 Log.w(TAG, "Steam CM temporarily unavailable (result=$result); trying another endpoint")
@@ -1926,6 +2012,7 @@ class SteamAuthManager(private val ctx: Context) {
                 val endpoint = currentCMEndpoint?.let { "${it.first}:${it.second}" } ?: "unselected endpoint"
                 currentCMEndpoint?.let { attempted.add(it) }
                 markCMLogonFailure()
+                preferWebSocket = !wasWebSocket
                 disconnect()
                 Log.w(TAG, "Steam CM $phase failed at $endpoint: ${error.message}")
                 if (attempt == 3 || SystemClock.elapsedRealtime() >= deadline) throw error
@@ -1936,6 +2023,8 @@ class SteamAuthManager(private val ctx: Context) {
             if (attempt == 2) {
                 cmDirectoryCache = emptyList()
                 cmDirectoryCachedAt = 0L
+                wssDirectoryCache = emptyList()
+                wssDirectoryCachedAt = 0L
             }
             delay(500L * (attempt + 1))
         }
@@ -2363,12 +2452,12 @@ class SteamAuthManager(private val ctx: Context) {
         // (the address Android uses towards the Internet), else the CM's own address.
         try {
             val localAddr = socket?.localSocketAddress as? java.net.InetSocketAddress
-            val local = localAddr?.address?.getAddress()
+            val local = cmWebSocket?.localAddress?.address ?: localAddr?.address?.getAddress()
             if (local != null && local.size == 4) {
                 val b0 = local[0].toInt() and 0xff
                 if (b0 != 0 && b0 != 127) {
                     externalIpCache = local
-                    Log.i(TAG, "resolveExternalIp: socket local=${localAddr.address.hostAddress} (fallback)")
+                    Log.i(TAG, "resolveExternalIp: socket local=${InetAddress.getByAddress(local).hostAddress} (fallback)")
                     return local
                 }
             }
@@ -2603,6 +2692,30 @@ class SteamAuthManager(private val ctx: Context) {
     // ------------------------------------------------------------------
 
     private fun readPacket(): Packet {
+        val webSocket = cmWebSocket
+        val payload = if (webSocket != null) webSocket.receive() else readTCPPayload()
+        if (payload.size < 8) throw IOException("payload too small: ${payload.size}")
+        val rawEmsg = Proto.readInt32LE(payload, 0)
+        val isProto = (rawEmsg and PROTO_MASK) != 0
+        val emsg = rawEmsg and 0x7FFFFFFF
+        val body: ByteArray
+        val header: ByteArray
+        if (isProto) {
+            val headerLen = Proto.readInt32LE(payload, 4)
+            if (headerLen < 0 || headerLen > payload.size - 8)
+                throw IOException("invalid Steam protobuf header length: $headerLen")
+            header = payload.copyOfRange(8, 8 + headerLen)
+            body = payload.copyOfRange(8 + headerLen, payload.size)
+        } else {
+            if (payload.size < 20) throw IOException("Steam binary header truncated")
+            header = ByteArray(0)
+            body = payload.copyOfRange(20, payload.size)
+        }
+        Log.d(TAG, "[read] emsg=$emsg proto=$isProto size=${body.size}")
+        return Packet(emsg, body, isProto, header)
+    }
+
+    private fun readTCPPayload(): ByteArray {
         val lenBytes = readExact(4)
         val packetLen = (lenBytes[0].toInt() and 0xFF) or
             ((lenBytes[1].toInt() and 0xFF) shl 8) or
@@ -2619,25 +2732,7 @@ class SteamAuthManager(private val ctx: Context) {
 
         val encryptedPayload = readExact(packetLen)
         Log.d(TAG, String.format("[read] packetLen=%d magic=0x%08X encHex=%s", packetLen, magic, encryptedPayload.take(16).joinToString("") { "%02X".format(it) } + "..."))
-        val payload = if (encrypted) decryptAES(encryptedPayload) else encryptedPayload
-        if (payload.size < 8) throw Exception("payload too small: ${payload.size}")
-
-        val rawEmsg = Proto.readInt32LE(payload, 0)
-        val isProto = (rawEmsg and PROTO_MASK) != 0
-        val emsg = rawEmsg and 0x7FFFFFFF
-        val body: ByteArray
-        val header: ByteArray
-        if (isProto) {
-            val headerLen = Proto.readInt32LE(payload, 4)
-            if (headerLen > payload.size - 8) throw Exception("headerLen=$headerLen exceeds payload")
-            header = if (headerLen > 0) payload.copyOfRange(8, 8 + headerLen) else ByteArray(0)
-            body = payload.copyOfRange(8 + headerLen, payload.size)
-        } else {
-            header = ByteArray(0)
-            body = payload.copyOfRange(20, payload.size)
-        }
-        Log.d(TAG, "[read] emsg=$emsg proto=$isProto size=${body.size} bodyHex=${body.take(24).joinToString("") { "%02X".format(it) }}")
-        return Packet(emsg, body, isProto, header)
+        return if (encrypted) decryptAES(encryptedPayload) else encryptedPayload
     }
 
     private fun readExact(len: Int): ByteArray {
@@ -2654,6 +2749,10 @@ class SteamAuthManager(private val ctx: Context) {
     }
 
     private fun sendRaw(data: ByteArray) {
+        cmWebSocket?.let {
+            it.send(data)
+            return
+        }
         Log.d(TAG, "sendRaw: ${data.size} bytes chunks...")
         val final = ByteArray(data.size + 8)
         Proto.packInt32(data.size).copyInto(final, 0)
@@ -2718,6 +2817,8 @@ class SteamAuthManager(private val ctx: Context) {
         try { heartbeatJob?.interrupt() } catch (_: Exception) { }
         try { previousReader?.interrupt() } catch (_: Exception) { }
         try { socket?.close() } catch (_: Exception) { }
+        cmWebSocket?.close()
+        cmWebSocket = null
         socket = null
         currentCMEndpoint = null
         input = null

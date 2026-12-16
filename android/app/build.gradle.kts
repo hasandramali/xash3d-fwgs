@@ -134,6 +134,7 @@ dependencies {
 
 	implementation(libs.acra.http)
 	implementation(libs.xz)
+	implementation(libs.okhttp)
 }
 
 fun getBuildNum(): Int {

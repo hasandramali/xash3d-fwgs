@@ -43,8 +43,21 @@ class Directory {
     val TAG = "Directory"
     var cmDirectoryCache: List<Pair<String, Int>> = emptyList()
     var cmDirectoryCachedAt = 0L
+    var wssDirectoryCache: List<Pair<String, Int>> = emptyList()
+    var wssDirectoryCachedAt = 0L
+    class Preferences {
+        var host: String? = null
+        var port = 0
+        fun getString(key: String, fallback: String?) = host ?: fallback
+        fun getInt(key: String, fallback: Int) = if (port == 0) fallback else port
+    }
+    val prefs = Preferences()
+    val failures = mutableSetOf<Pair<String, Int>>()
+    fun hasRecentCMFailure(host: String, port: Int) = (host to port) in failures
+    fun resolveWSS() = webSocketCMServers()
     fun resolve(): List<Pair<String, Int>> = discoverCMServers()
 ACTUAL_DISCOVERY
+ACTUAL_WSS_DISCOVERY
 }
 
 fun main() {
@@ -52,6 +65,25 @@ fun main() {
         org.json.Registry.responses[name] = mapOf("response" to mapOf("serverlist" to records))
     }
     register("websocket-only", listOf(mapOf("type" to "websockets", "endpoint" to "web.example:443")))
+    register("websockets", listOf(
+        mapOf("type" to "websockets", "endPoint" to "web.example:443"),
+        mapOf("type" to "websockets", "endpoint" to "web.example:443"),
+        mapOf("type" to "websockets", "endpoint" to "backup.example:27018"),
+        mapOf("type" to "websockets", "endpoint" to "bad.example:0"),
+        mapOf("type" to "netfilter", "endpoint" to "tcp.example:27017")
+    ))
+    Network.reset("websockets")
+    val web = Directory()
+    check(web.resolveWSS() == listOf("web.example" to 443, "backup.example" to 27018))
+    check(Network.requests.single().contains("cmtype=websockets"))
+    check(web.resolveWSS().size == 2 && Network.requests.size == 1 && Network.disconnects == 1)
+    web.failures.add("web.example" to 443)
+    check(web.resolveWSS().first() == ("backup.example" to 27018))
+    web.prefs.host = "remembered.example"; web.prefs.port = 443
+    check(web.resolveWSS().first() == ("remembered.example" to 443))
+    Network.reset(null)
+    web.wssDirectoryCachedAt = 0
+    check(web.resolveWSS().size == 3 && Network.disconnects == 1)
     register("tcp", listOf(
         mapOf("type" to "websockets", "endpoint" to "web.example:443"),
         mapOf("type" to "netfilter", "endpoint" to "mirror.example:27017"),

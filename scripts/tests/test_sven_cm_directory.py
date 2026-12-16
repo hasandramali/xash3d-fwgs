@@ -18,6 +18,7 @@ class CMDirectory(unittest.TestCase):
             with self.subTest(platform=path):
                 source = (ROOT / path).read_text()
                 endpoints = re.findall(r'https://api\.steampowered\.com/ISteamDirectory/GetCMListForConnect/v1/\?[^"\s]+', source)
+                endpoints = [url for url in endpoints if parse_qs(urlsplit(url).query).get("cmtype") == ["netfilter"]]
                 self.assertEqual(len(endpoints), 1)
                 endpoint = urlsplit(endpoints[0])
                 parameters = parse_qs(endpoint.query)
@@ -38,13 +39,16 @@ class CMDirectory(unittest.TestCase):
         source = (ROOT / "android/app/src/main/java/su/xash/svencoop/model/SteamAuthManager.kt").read_text()
         start = source.index("    private fun discoverCMServers():")
         end = source.index("\n    private fun doHandshake()", start)
+        wss_start = source.index("    private fun webSocketCMServers():")
+        wss_end = source.index("    // ------------------------------------------------------------------", wss_start)
         fixture = (ROOT / "scripts/tests/fixtures/sven_cm_directory.kt").read_text()
         json = ROOT / "scripts/tests/fixtures/sven_cm_directory_json.kt"
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             main = directory / "Directory.kt"
             jar = directory / "directory.jar"
-            main.write_text(fixture.replace("ACTUAL_DISCOVERY", source[start:end]))
+            main.write_text(fixture.replace("ACTUAL_DISCOVERY", source[start:end])
+                           .replace("ACTUAL_WSS_DISCOVERY", source[wss_start:wss_end]))
             result = subprocess.run(["kotlinc", str(main), str(json), "-include-runtime", "-d", str(jar)],
                                     capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
