@@ -1,5 +1,55 @@
 # Steam CM sign-in recovery (2026-12-16)
 
+## Follow-up: disconnect before encryption
+
+The newer capture at 12:46 reaches 162.254.197.39:27017, then reports
+`stored refresh token login error: connection closed` without any encryption
+or logon response. Directory fallback returned 15 TCP endpoints successfully.
+This is earlier than the original result-20 failure below; it does not prove
+why that endpoint closed the socket.
+
+A passive probe in this environment reproduced zero-byte EOF from the logged
+endpoint and two other directory endpoints. A fourth, 162.254.196.67:27017,
+returned length 44, VT01 framing and EMsg 1303. These probes only received the
+initial 12 header bytes: no auth material or encryption response was sent.
+TCP reachability alone demonstrably does not establish CM readiness. This is
+not proof that account authentication succeeds on that fourth endpoint, nor
+a reason to hardcode its address in the application.
+
+Two omissions in the preceding fix allowed this failure to escape recovery:
+stored-token/key and credential callers still performed their first TCP and
+handshake outside sendLogon's retry loop, and readExact threw a plain
+Exception on EOF rather than a transport IOException. The previous fixture
+also preconnected before entering recovery and did not test handshake EOF.
+
+All Android account bootstrap paths now use the same recoverCM policy.
+Logon callers no longer preconnect, while public connect, modern-login setup
+and unified-request connection setup use recovery without promoting an
+unauthenticated CM. Automatic reconnect retires the old transport and leaves
+the replacement connection to the stored-login recovery path. EOF, missing
+streams and zero-progress reads are transport errors; framing/crypto checks
+are not weakened. readExact captures one stream for the whole read, avoiding
+cross-connection reads if the shared input reference changes. Recovery logs
+identify connect/handshake/logon stage and endpoint without credentials.
+
+On iOS, failed-handshake clients are recovered from the current client handle
+before it is cleared, marked bad and added to the exclusion set. The initial
+modern-login bootstrap also has bounded recovery. Token login calls the
+single-attempt bootstrap internally, avoiding nested four-by-four retries.
+Generation checks prevent cancelled attempts from retiring a new login.
+
+New regressions execute the actual Android public stored-refresh-token and
+connect entry points, not just the inner loop. They cover empty/partial first
+handshake reads, connection reset, all four handshakes failing, cancellation,
+normal reads, missing input and a zero-progress stream. A source guard checks
+that the handshake/reader startup cannot acquire another bypassing caller.
+Android's RSA/encryption boundary is controlled, not independently emulated.
+The stored-login fixture also checks three consecutive early EOFs followed
+by success at the fourth CM, with only one credential-bearing logon sent.
+All six targeted CM tests pass in 34.960 seconds after this follow-up;
+git diff --check passes. The live probe above only verifies initial transport
+behavior. Full APK/Xcode builds and real account login remain untested here.
+
 ## Evidence and root cause
 
 The supplied xash_logs.txt connects to ext1-sea1.steamserver.net:27017,
@@ -69,7 +119,7 @@ old-reader packets arriving after replacement. Existing discovery tests still
 cover malformed/empty responses and official directory fallback.
 
 The iOS checks are source-boundary checks, not execution of its account flow.
-All five targeted tests pass in 32.748 seconds, including the actual Android
+The original result-20 run passed all five targeted tests in 32.748 seconds, including the actual Android
 result-finalization method and a delayed reader that survives interruption
 until after a replacement connection is established. git diff --check passes.
 No real account login, full APK build, Xcode build or device test is claimed.

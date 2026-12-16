@@ -121,6 +121,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
 - (void)becameActive;
 - (BOOL)librarySessionActive:(NSUInteger)session;
 - (void)connectCM:(uint64_t)generation excluding:(NSSet<NSString *> *)excluded;
+- (void)retireCM:(SteamCMClient *)client generation:(uint64_t)generation excluding:(NSMutableSet<NSString *> *)excluded;
 - (BOOL)ownsSvenForSession:(NSUInteger)session;
 - (void)checkSvenLibrary:(NSUInteger)session;
 @end
@@ -224,7 +225,31 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     @synchronized (self) { _boundServerID = 0; _boundPort = 0; _boundAddress.clear(); _boundToken.clear(); }
 }
 - (void)connectCM:(uint64_t)generation {
-    [self connectCM:generation excluding:[NSSet set]];
+    NSMutableSet<NSString *> *attempted = [NSMutableSet set];
+    const uint64_t deadline = milliseconds() + 120000;
+    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+        try {
+            [self connectCM:generation excluding:attempted];
+            return;
+        } catch (const std::exception &) {
+            [self retireCM:nil generation:generation excluding:attempted];
+            if (attempt == 3 || milliseconds() >= deadline) throw;
+            if (attempt == 2) {
+                @synchronized ([GameDataDownloader class]) { gCMDirectoryCache = nil; gCMDirectoryCachedAt = 0; }
+            }
+            [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
+        }
+    }
+}
+- (void)retireCM:(SteamCMClient *)client generation:(uint64_t)generation excluding:(NSMutableSet<NSString *> *)excluded {
+    std::lock_guard<std::recursive_mutex> lifecycle(_cmLifecycleMutex);
+    if (generation != _generation) throw std::runtime_error("Steam login cancelled");
+    if (!client) client = _cm;
+    if (client && client->_cmHost.length) {
+        [excluded addObject:[NSString stringWithFormat:@"%@:%d", client->_cmHost, client->_cmPort]];
+        [NSUserDefaults.standardUserDefaults setDouble:NSDate.date.timeIntervalSince1970 forKey:CMFailureKey(client->_cmHost, client->_cmPort)];
+    }
+    if (_cm == client) [self closeConnection];
 }
 - (void)connectCM:(uint64_t)generation excluding:(NSSet<NSString *> *)excluded {
     if (generation != _generation) throw std::runtime_error("Steam login cancelled");
@@ -382,10 +407,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
             if (value(response.body, 1, 2) == 1 && (!_connected || _cm != client))
                 throw std::runtime_error("Steam disconnected during sign-in");
         } catch (const std::exception &) {
-            if (generation != _generation) throw;
-            if (client && client->_cmHost.length)
-                [NSUserDefaults.standardUserDefaults setDouble:NSDate.date.timeIntervalSince1970 forKey:CMFailureKey(client->_cmHost, client->_cmPort)];
-            [self closeConnection];
+            [self retireCM:client generation:generation excluding:attempted];
             if (attempt == 3 || milliseconds() >= deadline) throw;
             if (attempt == 2) {
                 @synchronized ([GameDataDownloader class]) { gCMDirectoryCache = nil; gCMDirectoryCachedAt = 0; }
@@ -406,8 +428,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
             if (result == 84) throw std::runtime_error("Too many Steam login attempts. Please try again later.");
             throw std::runtime_error("Steam rejected the saved session. Please sign in again.");
         }
-        [NSUserDefaults.standardUserDefaults setDouble:NSDate.date.timeIntervalSince1970 forKey:CMFailureKey(client->_cmHost, client->_cmPort)];
-        [self closeConnection];
+        [self retireCM:client generation:generation excluding:attempted];
         if (attempt == 3 || milliseconds() >= deadline)
             throw std::runtime_error("Steam sign-in is temporarily unavailable. Please try again later.");
         logToFile(@"Steam CM temporarily unavailable (result=%d); trying another endpoint", result);

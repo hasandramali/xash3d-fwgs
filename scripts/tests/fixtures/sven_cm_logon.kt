@@ -1,6 +1,8 @@
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.EOFException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -8,6 +10,10 @@ import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -41,8 +47,12 @@ object Network {
     val tried = mutableListOf<Pair<String, Int>>()
     val unreachable = mutableSetOf<Pair<String, Int>>()
     val replies = ArrayDeque<Any>()
+    val handshakeInput = mutableMapOf<Pair<String, Int>, ByteArray>()
+    val handshakeErrors = mutableMapOf<Pair<String, Int>, Throwable>()
+    val handshakes = mutableListOf<Pair<String, Int>>()
     fun reset(vararg results: Any) {
         tried.clear(); unreachable.clear(); replies.clear(); replies.addAll(results.toList())
+        handshakeInput.clear(); handshakeErrors.clear(); handshakes.clear()
         SystemClock.now = 0
     }
 }
@@ -87,7 +97,7 @@ class Session(val prefs: Preferences = Preferences()) {
     var currentSessionId = 0
     var currentCMEndpoint: Pair<String, Int>? = null
     var socket: Socket? = null
-    var input: ByteArrayInputStream? = null
+    var input: InputStream? = null
     var output: ByteArrayOutputStream? = null
     var connected = false
     var loggedIn = false
@@ -95,6 +105,8 @@ class Session(val prefs: Preferences = Preferences()) {
     var heartbeats = 0
     @Volatile private var readerThread: Thread? = null
     private val readerStateLock = Any()
+    private val authMutex = Mutex()
+    private val connectLock = Mutex()
     @Volatile private var expectDisconnect = false
     @Volatile private var logonFuture: CompletableFuture<Int>? = null
     private var heartbeatJob: Thread? = null
@@ -120,7 +132,17 @@ class Session(val prefs: Preferences = Preferences()) {
         cmDirectoryCache = directory
         return directory
     }
-    fun doHandshake() {}
+    fun doHandshake() {
+        val endpoint = checkNotNull(currentCMEndpoint)
+        Network.handshakes.add(endpoint)
+        Network.handshakeErrors[endpoint]?.let { throw it }
+        Network.handshakeInput[endpoint]?.let { bytes ->
+            input = ByteArrayInputStream(bytes)
+            readExact(4)
+        }
+        encrypted = true
+    }
+    fun authErrorMessage(error: Exception) = error.message ?: "connection error"
     fun startHeartbeat() { heartbeats++ }
     fun sendOnline() {}
     fun sendGamesPlayed(app: Int) { check(app == APPID) }
@@ -157,9 +179,9 @@ class Session(val prefs: Preferences = Preferences()) {
         return reply as Int
     }
     suspend fun login(): Int {
-        if (!connected) { connectSocket(); doHandshake(); startReader() }
         return sendLogon("test-user", null, null, null, null, null, "test-refresh")
     }
+    fun exact(length: Int) = readExact(length)
     suspend fun connectOnly(excluded: Set<Pair<String, Int>> = emptySet()) { connectSocket(excluded) }
     fun recent(host: String, port: Int) = hasRecentCMFailure(host, port)
     ACTUAL_CONNECT
@@ -168,11 +190,79 @@ class Session(val prefs: Preferences = Preferences()) {
     ACTUAL_READER
     ACTUAL_DISCONNECT
     ACTUAL_RESULT_HANDLER
+    ACTUAL_READ_EXACT
+    ACTUAL_PUBLIC_CONNECT
+    ACTUAL_STORED_LOGIN
 }
 
 fun main() = runBlocking {
     val bad = "cm0.example" to 27017
     val good = "cm1.example" to 27017
+    for (partial in listOf(byteArrayOf(), byteArrayOf(1, 2))) {
+        Network.reset(1)
+        Network.handshakeInput[bad] = partial
+        val session = Session()
+        session.prefs.values["account_name"] = "test-user"
+        session.prefs.values["refresh_token"] = "test-refresh"
+        check(session.loginWithStoredRefreshToken() === LoginState.Success)
+        check(Network.handshakes == listOf(bad, good) && session.used == listOf(good))
+        check(session.sends == 1 && session.disconnects == 1 && session.recent(bad.first, bad.second))
+    }
+    run {
+        Network.reset(1)
+        Network.handshakeErrors[bad] = java.net.SocketException("Connection reset during handshake")
+        val session = Session()
+        check(session.login() == 1 && session.used == listOf(good) && session.disconnects == 1)
+    }
+    run {
+        Network.reset(1)
+        Network.handshakeInput[bad] = byteArrayOf()
+        val session = Session()
+        session.connect()
+        check(Network.handshakes == listOf(bad, good) && session.connected && !session.loggedIn)
+        check(session.prefs.values["last_cm_host"] == null)
+        check(session.login() == 1 && session.prefs.values["last_cm_host"] == good.first)
+    }
+    run {
+        Network.reset(1)
+        val session = Session()
+        session.directory.take(3).forEach { Network.handshakeInput[it] = byteArrayOf() }
+        session.prefs.values["account_name"] = "test-user"
+        session.prefs.values["refresh_token"] = "test-refresh"
+        check(session.loginWithStoredRefreshToken() === LoginState.Success)
+        check(session.used == listOf(session.directory[3]) && session.sends == 1)
+        check(session.disconnects == 3 && session.cacheRefreshes == 1)
+    }
+    run {
+        Network.reset()
+        val session = Session()
+        session.directory.take(4).forEach { Network.handshakeInput[it] = byteArrayOf() }
+        session.prefs.values["account_name"] = "test-user"
+        session.prefs.values["refresh_token"] = "test-refresh"
+        check(session.loginWithStoredRefreshToken() is LoginState.Error)
+        check(session.sends == 0 && session.disconnects == 4 && Network.handshakes.distinct().size == 4)
+        check(session.prefs.values["refresh_token"] == "test-refresh")
+    }
+    run {
+        Network.reset()
+        Network.handshakeErrors[bad] = CancellationException("cancelled during handshake")
+        val session = Session()
+        try { session.login(); error("expected cancellation") } catch (_: CancellationException) {}
+        check(session.sends == 0 && session.disconnects == 1 && !session.recent(bad.first, bad.second))
+    }
+    run {
+        val session = Session()
+        session.input = ByteArrayInputStream(byteArrayOf(1, 2, 3, 4))
+        check(session.exact(4).contentEquals(byteArrayOf(1, 2, 3, 4)))
+        try { session.exact(1); error("expected EOF") } catch (_: EOFException) {}
+        session.input = null
+        try { session.exact(1); error("expected missing stream") } catch (_: IOException) {}
+        session.input = object : InputStream() {
+            override fun read(): Int = 0
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int = 0
+        }
+        try { session.exact(1); error("expected no-progress rejection") } catch (_: IOException) {}
+    }
     for (temporary in listOf(20, 48, IOException("connection reset"))) {
         Network.reset(temporary, 1)
         val first = Session()

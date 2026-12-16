@@ -20,6 +20,9 @@ class CMLogon(unittest.TestCase):
             ("ACTUAL_READER", "    private fun startReader()", "    /** Schedules a reconnection attempt"),
             ("ACTUAL_DISCONNECT", "    private fun disconnect()", "    private fun startHeartbeat()"),
             ("ACTUAL_RESULT_HANDLER", "    private fun handleLogonResult(", "    // Token auth pipeline internals"),
+            ("ACTUAL_READ_EXACT", "    private fun readExact(", "    private fun sendRaw("),
+            ("ACTUAL_PUBLIC_CONNECT", "    suspend fun connect()", "    /**\n     * Logs in with username/password"),
+            ("ACTUAL_STORED_LOGIN", "    suspend fun loginWithStoredRefreshToken()", "    /**\n     * Light sign-out"),
         ):
             fixture = fixture.replace(marker, source[source.index(start):source.index(end)])
         kotlin = Path(shutil.which("kotlinc")).resolve().parent.parent
@@ -36,6 +39,16 @@ class CMLogon(unittest.TestCase):
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_initial_handshake_cannot_bypass_recovery(self):
+        android = (ROOT / "android/app/src/main/java/su/xash/svencoop/model/SteamAuthManager.kt").read_text()
+        self.assertEqual(android.count("doHandshake()"), 2)
+        self.assertEqual(android.count("startReader()"), 2)
+        recovery = android[android.index("    private suspend fun recoverCM("):android.index("    private suspend fun sendLogonOnce(")]
+        self.assertIn("doHandshake()", recovery)
+        reader = android[android.index("    private fun readExact("):android.index("    private fun sendRaw(")]
+        self.assertIn("throw EOFException", reader)
+        self.assertIn("val stream = input ?: throw IOException", reader)
+
     def test_connection_lifetime_and_ios_policy_boundaries(self):
         android = (ROOT / "android/app/src/main/java/su/xash/svencoop/model/SteamAuthManager.kt").read_text()
         disconnect = android[android.index("    private fun disconnect()"):android.index("    private fun startHeartbeat()")]
@@ -51,6 +64,10 @@ class CMLogon(unittest.TestCase):
         self.assertIn("SteamCMClient *previous = _cm; _cm = nil;", ios)
         self.assertIn("std::recursive_mutex _cmLifecycleMutex;", ios)
         self.assertIn("if (client && client->_cmHost.length)", ios)
+        self.assertIn("[self retireCM:client generation:generation excluding:attempted]", ios)
+        bootstrap = ios[ios.index("- (void)connectCM:(uint64_t)generation {"):ios.index("- (void)retireCM:(SteamCMClient *)client generation:", ios.index("@implementation"))]
+        self.assertIn("attempt < 4", bootstrap)
+        self.assertIn("[self retireCM:nil generation:generation excluding:attempted]", bootstrap)
         self.assertIn("steam_cm_authenticated_endpoint", client)
         self.assertIn("[_excludedEndpoints containsObject:endpoint]", client)
         self.assertIn("!CMEndpointHasRecentFailure(preferredEndpoint)", client)

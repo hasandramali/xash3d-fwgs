@@ -8,6 +8,7 @@ import su.xash.svencoop.R
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.IOException
+import java.io.EOFException
 import android.os.SystemClock
 import java.io.OutputStream
 import java.math.BigInteger
@@ -438,9 +439,7 @@ class SteamAuthManager(private val ctx: Context) {
     suspend fun connect() = withContext(Dispatchers.IO) {
         connectLock.withLock {
             if (connected) return@withContext
-            connectSocket()
-            doHandshake()
-            startReader()
+            recoverCM(authenticated = false) { ER_OK }
             Log.i(TAG, "connected to Steam CM")
         }
     }
@@ -457,11 +456,6 @@ class SteamAuthManager(private val ctx: Context) {
     ): LoginState = withContext(Dispatchers.IO) {
         try {
             val result = connectLock.withLock {
-                if (!connected) {
-                    connectSocket()
-                    doHandshake()
-                    startReader()
-                }
                 prefs.edit().putString("account_name", username).apply()
 
                 sendLogon(
@@ -491,11 +485,6 @@ class SteamAuthManager(private val ctx: Context) {
             authMutex.withLock {
                 if (loggedIn) return@withContext LoginState.Success
                 val result = connectLock.withLock {
-                    if (!connected) {
-                        connectSocket()
-                        doHandshake()
-                        startReader()
-                    }
                     sendLogon(
                         username = prefs.getString("account_name", "") ?: "",
                         password = null,
@@ -540,9 +529,7 @@ class SteamAuthManager(private val ctx: Context) {
             try {
                 connectLock.withLock {
                     if (!connected) {
-                        connectSocket()
-                        doHandshake()
-                        startReader()
+                        recoverCM(authenticated = false) { ER_OK }
                     }
                 }
                 prefs.edit().putString("account_name", username).apply()
@@ -743,11 +730,6 @@ class SteamAuthManager(private val ctx: Context) {
             authMutex.withLock {
                 if (loggedIn) return@withContext LoginState.Success
                 val result = connectLock.withLock {
-                    if (!connected) {
-                        connectSocket()
-                        doHandshake()
-                        startReader()
-                    }
                     sendLogon(
                         username = accountName,
                         password = null,
@@ -1679,25 +1661,7 @@ class SteamAuthManager(private val ctx: Context) {
                             return@withLock
                         }
                         try {
-                            // Close old socket if any
-                            try { socket?.close() } catch (_: Exception) { }
-                            socket = null
-                            input = null
-                            output = null
-                            connected = false
-                            loggedIn = false
-                            encrypted = false
-                            // The old session is dead: drop the game-connect tokens and auth
-                            // tickets belonging to it. Steam issues fresh tokens via EMsg 779
-                            // right after the re-logon completes.
-                            gameConnectTokens.clear()
-                            synchronized(ticketChangeLock) { ticketsByGame.clear() }
-
-                            // Reconnect
-                            connectSocket()
-                            doHandshake()
-                            startReader()
-                            Log.i(TAG, "Reconnected to Steam CM")
+                            disconnect()
                         } catch (e: Exception) {
                             Log.w(TAG, "Reconnect attempt $attempt failed: ${e.message}")
                             connected = false
@@ -1922,25 +1886,35 @@ class SteamAuthManager(private val ctx: Context) {
         loginKey: String?,
         steamId: Long?,
         accessToken: String? = null
+    ): Int = recoverCM(authenticated = true) { timeoutMs ->
+        sendLogonOnce(username, password, authCode, twoFactorCode, loginKey,
+            steamId, accessToken, timeoutMs)
+    }
+
+    private suspend fun recoverCM(
+        authenticated: Boolean,
+        operation: suspend (Long) -> Int
     ): Int {
         val deadline = SystemClock.elapsedRealtime() + 120_000L
         val attempted = mutableSetOf<Pair<String, Int>>()
         for (attempt in 0 until 4) {
+            var phase = "connect"
             try {
                 if (!connected) {
                     connectSocket(attempted)
+                    phase = "handshake"
                     doHandshake()
                     startReader()
                 }
+                phase = if (authenticated) "logon" else "session initialization"
                 currentCMEndpoint?.let { attempted.add(it) }
                 val remaining = deadline - SystemClock.elapsedRealtime()
                 if (remaining <= 0) throw IOException("Steam sign-in recovery timed out. Please try again later.")
-                val result = sendLogonOnce(username, password, authCode, twoFactorCode, loginKey,
-                    steamId, accessToken, minOf(30_000L, remaining))
+                val result = operation(minOf(30_000L, remaining))
                 if (result != ER_SERVICE_UNAVAILABLE && result != ER_TRY_ANOTHER_CM) {
                     if (result == ER_OK) {
                         if (!connected) throw IOException("Steam disconnected during sign-in")
-                        markCMLogonSuccess()
+                        if (authenticated) markCMLogonSuccess()
                     }
                     return result
                 }
@@ -1949,11 +1923,12 @@ class SteamAuthManager(private val ctx: Context) {
                 if (attempt == 3) return result
                 Log.w(TAG, "Steam CM temporarily unavailable (result=$result); trying another endpoint")
             } catch (error: IOException) {
+                val endpoint = currentCMEndpoint?.let { "${it.first}:${it.second}" } ?: "unselected endpoint"
                 currentCMEndpoint?.let { attempted.add(it) }
                 markCMLogonFailure()
                 disconnect()
+                Log.w(TAG, "Steam CM $phase failed at $endpoint: ${error.message}")
                 if (attempt == 3 || SystemClock.elapsedRealtime() >= deadline) throw error
-                Log.w(TAG, "Steam CM sign-in interrupted; trying another endpoint: ${error.message}")
             } catch (error: CancellationException) {
                 disconnect()
                 throw error
@@ -2050,9 +2025,7 @@ class SteamAuthManager(private val ctx: Context) {
     ): ByteArray {
         connectLock.withLock {
             if (!connected) {
-                connectSocket()
-                doHandshake()
-                startReader()
+                recoverCM(authenticated = false) { ER_OK }
             }
         }
         val jobId = nextJobId.getAndIncrement()
@@ -2246,11 +2219,6 @@ class SteamAuthManager(private val ctx: Context) {
             .apply()
         authSession = null
         val logonResult = connectLock.withLock {
-            if (!connected) {
-                connectSocket()
-                doHandshake()
-                startReader()
-            }
             sendLogon(
                 username = username,
                 password = null,
@@ -2673,11 +2641,13 @@ class SteamAuthManager(private val ctx: Context) {
     }
 
     private fun readExact(len: Int): ByteArray {
+        val stream = input ?: throw IOException("Steam disconnected")
         val data = ByteArray(len)
         var off = 0
         while (off < len) {
-            val r = input!!.read(data, off, len - off)
-            if (r == -1) throw Exception("connection closed")
+            val r = stream.read(data, off, len - off)
+            if (r < 0) throw EOFException("Steam connection closed while reading ($off/$len bytes)")
+            if (r == 0) throw IOException("Steam connection made no read progress")
             off += r
         }
         return data
