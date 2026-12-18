@@ -25,6 +25,10 @@ GNU General Public License for more details.
 #include <mbedtls/debug.h>
 #include <mbedtls/error.h>
 
+#if !XASH_WIN32
+#include <pthread.h>
+#endif
+
 extern poolhandle_t http_mempool;
 
 static CVAR_DEFINE_AUTO( http_tls_cafile, "cacert.pem", FCVAR_PRIVILEGED, "path to CA bundle (PEM) used to verify HTTPS servers" );
@@ -34,12 +38,32 @@ static CVAR_DEFINE_AUTO( http_tls_verbose, "0", FCVAR_PRIVILEGED, "mbedTLS debug
 // FIXME: implement certificate pinning
 typedef int (*pin_verify_fn_t)( void *cert, int depth, uint32_t *flags );
 
+enum
+{
+	TLS_INIT_NONE = 0,
+	TLS_INIT_RUNNING,
+	TLS_INIT_READY, // crypto ready on worker thread, CA not loaded yet (must finish on main thread)
+	TLS_INIT_DONE,
+	TLS_INIT_FAILED,
+};
+
 static struct
 {
 	qboolean inited;
+	qboolean crypto_inited;
+	qboolean crypto_failed;
 	qboolean has_ca;
 	mbedtls_x509_crt cacert;
 	pin_verify_fn_t pin_verify; // reserved
+#if !XASH_WIN32
+	pthread_mutex_t init_mutex;
+	qboolean mutex_created;
+	int init_state; // TLS_INIT_*
+	int crypto_status;
+	double init_took;
+	qboolean error_reported;
+	qboolean shutting_down;
+#endif
 } g_tls;
 
 struct tlsctx_s
@@ -149,7 +173,23 @@ static qboolean HTTP_TlsLoadCA( void )
 	return true;
 }
 
-void HTTP_TlsInit( void )
+// PSA crypto init only. psa_crypto_init() can block for tens of seconds
+// while gathering entropy on Unisoc-class devices, so on async platforms
+// this runs on a worker thread and the caller must not log from there:
+// status/timing are handed back through g_tls and reported on the main
+// thread by HTTP_TlsInitPending().
+static psa_status_t HTTP_TlsCryptoInit( void )
+{
+	if( g_tls.crypto_inited )
+		return PSA_SUCCESS;
+
+	return psa_crypto_init();
+}
+
+// CA loading/finish must stay on the main thread: it goes through the
+// engine filesystem and cvar registration, neither of which is used
+// from the init worker.
+static void HTTP_TlsFinishInit( void )
 {
 	if( g_tls.inited )
 		return;
@@ -158,28 +198,215 @@ void HTTP_TlsInit( void )
 	Cvar_RegisterVariable( &http_tls_insecure );
 	Cvar_RegisterVariable( &http_tls_verbose );
 
-	psa_status_t pstatus = psa_crypto_init();
-	if( pstatus != PSA_SUCCESS )
-	{
-		Con_Printf( S_ERROR "TLS psa_crypto_init failed (status %d)\n", (int)pstatus );
-		return;
-	}
-
 	mbedtls_x509_crt_init( &g_tls.cacert );
 	g_tls.has_ca = HTTP_TlsLoadCA();
 	g_tls.pin_verify = NULL;
 	g_tls.inited = true;
 }
 
+// Synchronous crypto init + finish, used where no worker thread is
+// available (Win32, thread-creation failure). Returns true on success.
+static qboolean HTTP_TlsInitSync( void )
+{
+	double t0 = Platform_DoubleTime();
+	psa_status_t pstatus = HTTP_TlsCryptoInit();
+
+	Con_DPrintf( "TLS: lazy crypto init took %.1f seconds\n", Platform_DoubleTime() - t0 );
+
+	if( pstatus != PSA_SUCCESS )
+	{
+		Con_Printf( S_ERROR "TLS psa_crypto_init failed (status %d)\n", (int)pstatus );
+		g_tls.crypto_failed = true;
+		return false;
+	}
+
+	g_tls.crypto_inited = true;
+	HTTP_TlsFinishInit();
+	return true;
+}
+
+#if !XASH_WIN32
+static void *HTTP_TlsInitThread( void *unused )
+{
+	double t0 = Platform_DoubleTime();
+	psa_status_t pstatus;
+	qboolean shutting_down;
+
+	(void)unused;
+	pstatus = HTTP_TlsCryptoInit();
+
+	pthread_mutex_lock( &g_tls.init_mutex );
+	g_tls.init_took = Platform_DoubleTime() - t0;
+	g_tls.crypto_status = (int)pstatus;
+	if( pstatus == PSA_SUCCESS )
+		g_tls.crypto_inited = true;
+	shutting_down = g_tls.shutting_down;
+	if( !shutting_down )
+		g_tls.init_state = ( pstatus == PSA_SUCCESS ) ? TLS_INIT_READY : TLS_INIT_FAILED;
+	pthread_mutex_unlock( &g_tls.init_mutex );
+
+	if( shutting_down )
+	{
+		// HTTP_TlsShutdown gave up waiting for us: free the crypto
+		// context here and reset so a later re-init can start clean.
+		if( g_tls.crypto_inited )
+			mbedtls_psa_crypto_free();
+
+		pthread_mutex_lock( &g_tls.init_mutex );
+		g_tls.crypto_inited = false;
+		g_tls.shutting_down = false;
+		g_tls.init_state = TLS_INIT_NONE;
+		pthread_mutex_unlock( &g_tls.init_mutex );
+	}
+
+	return NULL;
+}
+#endif
+
+qboolean HTTP_TlsInitPending( void )
+{
+#if XASH_WIN32
+	// Keep the historical behavior on Windows: initialize inline.
+	if( g_tls.inited || g_tls.crypto_failed )
+		return false;
+	if( !g_tls.crypto_inited )
+		HTTP_TlsInitSync();
+	return false;
+#else
+	int state;
+	pthread_t thread;
+
+	if( !g_tls.mutex_created )
+	{
+		pthread_mutex_init( &g_tls.init_mutex, NULL );
+		g_tls.mutex_created = true;
+	}
+
+	pthread_mutex_lock( &g_tls.init_mutex );
+	state = g_tls.init_state;
+	pthread_mutex_unlock( &g_tls.init_mutex );
+
+	if( state == TLS_INIT_DONE || g_tls.inited )
+		return false;
+
+	if( state == TLS_INIT_RUNNING )
+		return true;
+
+	if( state == TLS_INIT_READY )
+	{
+		double took;
+
+		pthread_mutex_lock( &g_tls.init_mutex );
+		took = g_tls.init_took;
+		pthread_mutex_unlock( &g_tls.init_mutex );
+
+		HTTP_TlsFinishInit();
+		Con_DPrintf( "TLS: lazy crypto init took %.1f seconds\n", took );
+
+		pthread_mutex_lock( &g_tls.init_mutex );
+		g_tls.init_state = TLS_INIT_DONE;
+		pthread_mutex_unlock( &g_tls.init_mutex );
+		return false;
+	}
+
+	if( state == TLS_INIT_FAILED )
+	{
+		int status = 0;
+		double took = 0.0;
+		qboolean report = false;
+
+		pthread_mutex_lock( &g_tls.init_mutex );
+		if( !g_tls.error_reported )
+		{
+			g_tls.error_reported = true;
+			report = true;
+			status = g_tls.crypto_status;
+			took = g_tls.init_took;
+		}
+		pthread_mutex_unlock( &g_tls.init_mutex );
+
+		if( report )
+		{
+			Con_Printf( S_ERROR "TLS psa_crypto_init failed (status %d)\n", status );
+			Con_DPrintf( "TLS: lazy crypto init took %.1f seconds\n", took );
+		}
+		return false;
+	}
+
+	// TLS_INIT_NONE: start the worker. Healthy devices finish within a
+	// frame or two; entropy-starved ones keep running in the background
+	// while the main thread keeps rendering and polling other sources.
+	pthread_mutex_lock( &g_tls.init_mutex );
+	g_tls.init_state = TLS_INIT_RUNNING;
+	g_tls.error_reported = false;
+	pthread_mutex_unlock( &g_tls.init_mutex );
+
+	if( pthread_create( &thread, NULL, HTTP_TlsInitThread, NULL ) == 0 )
+	{
+		pthread_detach( thread );
+		return true;
+	}
+
+	// No worker available: fall back to the old inline init. It already
+	// logged timing/failure, so mark the error as reported.
+	Con_Printf( S_WARN "TLS: failed to create crypto init thread, initializing inline\n" );
+	{
+		qboolean ok = HTTP_TlsInitSync();
+
+		pthread_mutex_lock( &g_tls.init_mutex );
+		g_tls.init_state = ok ? TLS_INIT_DONE : TLS_INIT_FAILED;
+		g_tls.error_reported = true;
+		pthread_mutex_unlock( &g_tls.init_mutex );
+	}
+	return false;
+#endif
+}
+
+void HTTP_TlsInit( void )
+{
+	// Async platforms may return before init completes; callers that
+	// need the result must poll HTTP_TlsInitPending().
+	(void)HTTP_TlsInitPending();
+}
+
 void HTTP_TlsShutdown( void )
 {
-	if( !g_tls.inited )
-		return;
+#if !XASH_WIN32
+	if( g_tls.mutex_created )
+	{
+		int state;
 
-	mbedtls_x509_crt_free( &g_tls.cacert );
-	mbedtls_psa_crypto_free();
+		pthread_mutex_lock( &g_tls.init_mutex );
+		state = g_tls.init_state;
+		if( state == TLS_INIT_RUNNING )
+			g_tls.shutting_down = true;
+		pthread_mutex_unlock( &g_tls.init_mutex );
+
+		if( state == TLS_INIT_RUNNING )
+			return; // worker frees the crypto context when it completes
+	}
+#endif
+
+	if( g_tls.inited )
+		mbedtls_x509_crt_free( &g_tls.cacert );
+	if( g_tls.crypto_inited )
+		mbedtls_psa_crypto_free();
+
 	g_tls.inited = false;
+	g_tls.crypto_inited = false;
+	g_tls.crypto_failed = false;
 	g_tls.has_ca = false;
+
+#if !XASH_WIN32
+	if( g_tls.mutex_created )
+	{
+		pthread_mutex_lock( &g_tls.init_mutex );
+		g_tls.init_state = TLS_INIT_NONE;
+		g_tls.shutting_down = false;
+		g_tls.error_reported = false;
+		pthread_mutex_unlock( &g_tls.init_mutex );
+	}
+#endif
 }
 
 qboolean HTTP_TlsAvailable( void )
@@ -197,15 +424,13 @@ tlsctx_t *HTTP_TlsNew( int socket, const char *hostname, qboolean sven_fastdl )
 {
 	if( !g_tls.inited )
 	{
-		// Lazy first-use init (kept off the boot critical path: the PSA
-		// crypto seed can block for tens of seconds on entropy-starved
-		// devices). Timed so a slow init is attributable in the log.
-		double t0 = Platform_DoubleTime();
-		HTTP_TlsInit();
-		Con_DPrintf( "TLS: lazy crypto init took %.1f seconds\n", Platform_DoubleTime() - t0 );
+		// Never block the calling thread here: psa_crypto_init() can
+		// stall for tens of seconds on entropy-starved devices. The
+		// HTTP state machine polls HTTP_TlsInitPending() first and
+		// retries next frame until the background init completes.
+		if( HTTP_TlsInitPending() || !g_tls.inited )
+			return NULL;
 	}
-	if( !g_tls.inited )
-		return NULL;
 
 	tlsctx_t *ctx = Mem_Calloc( http_mempool, sizeof( *ctx ));
 	ctx->socket = socket;

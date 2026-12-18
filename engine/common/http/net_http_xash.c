@@ -664,6 +664,15 @@ static int HTTP_FilePrepareRequest( httpfile_t *file )
 
 	if( file->server->secure )
 	{
+		// Crypto init runs on a worker thread (psa_crypto_init() can
+		// stall for tens of seconds on entropy-starved Unisoc devices).
+		// Wait here without accumulating blocktime so http_timeout
+		// does not kill the request while init is still running; the
+		// step is retried next frame and the menu/server list stays
+		// responsive meanwhile.
+		if( HTTP_TlsInitPending() )
+			return 0;
+
 		file->tls = HTTP_TlsNew( file->socket, file->server->host, file->sven_tls );
 		if( !file->tls )
 		{
@@ -2143,8 +2152,9 @@ void HTTP_Init( void )
 	// NOTE: no HTTP_TlsInit() here on purpose. psa_crypto_init() can block
 	// for tens of seconds on entropy-starved devices (observed ~42s on a
 	// Unisoc phone), stalling the whole boot with a black screen. TLS is
-	// initialized lazily on first HTTPS use instead (see HTTP_TlsNew) --
-	// no engine HTTP traffic exists before signon downloads anyway.
+	// initialized lazily on first HTTPS use instead, on a worker thread
+	// (see HTTP_TlsInitPending) -- no engine HTTP traffic exists before
+	// signon downloads anyway.
 
 	Cmd_AddRestrictedCommand( "http_download", HTTP_Download_f, "add file to download queue" );
 	Cmd_AddRestrictedCommand( "http_skip", HTTP_Skip_f, "skip the displayed optional download (BSP and soundcache are required)" );

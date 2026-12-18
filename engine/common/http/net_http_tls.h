@@ -29,6 +29,7 @@ enum
 #if XASH_MBEDTLS
 
 void HTTP_TlsInit( void );
+qboolean HTTP_TlsInitPending( void ); // true while background crypto init is still running: caller should retry next frame instead of blocking
 void HTTP_TlsShutdown( void );
 qboolean HTTP_TlsAvailable( void );
 tlsctx_t *HTTP_TlsNew( int socket, const char *hostname, qboolean sven_fastdl );
@@ -40,6 +41,7 @@ int HTTP_TlsRecv( tlsctx_t *ctx, void *buf, int len );
 #else // !XASH_MBEDTLS
 
 static inline void HTTP_TlsInit( void ) { }
+static inline qboolean HTTP_TlsInitPending( void ) { return false; }
 static inline void HTTP_TlsShutdown( void ) { }
 static inline qboolean HTTP_TlsAvailable( void ) { return false; }
 static inline tlsctx_t *HTTP_TlsNew( int socket, const char *hostname, qboolean sven_fastdl ) { return NULL; }
