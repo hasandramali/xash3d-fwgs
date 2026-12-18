@@ -1,6 +1,7 @@
 #include <memory>
 #include <set>
 #include <netinet/in.h>
+#include <net/if.h>
 #include <sstream>
 #include <cmath>
 #include "SteamP2P.hpp"
@@ -77,8 +78,21 @@ static std::string SteamEncryptPassword(NSString *password, const std::string &m
 }
 static uint32_t SteamLocalIPv4(int socket) {
     sockaddr_in address = {}; socklen_t length = sizeof(address);
-    if (getsockname(socket, (sockaddr *)&address, &length) || address.sin_family != AF_INET) return 0;
-    return ntohl(address.sin_addr.s_addr);
+    if (socket >= 0 && !getsockname(socket, (sockaddr *)&address, &length) && address.sin_family == AF_INET)
+        return ntohl(address.sin_addr.s_addr);
+    ifaddrs *interfaces = nullptr;
+    if (getifaddrs(&interfaces)) return 0;
+    uint32_t result = 0;
+    for (ifaddrs *current = interfaces; current; current = current->ifa_next) {
+        if (!current->ifa_addr || current->ifa_addr->sa_family != AF_INET ||
+            !(current->ifa_flags & IFF_UP) || (current->ifa_flags & IFF_LOOPBACK)) continue;
+        uint32_t candidate = ntohl(((sockaddr_in *)current->ifa_addr)->sin_addr.s_addr);
+        if (!candidate || (candidate >> 24) == 127 || (candidate >> 16) == 0xa9fe) continue;
+        result = candidate;
+        break;
+    }
+    freeifaddrs(interfaces);
+    return result;
 }
 static bool SteamSocketRead(int socket, void *output, size_t size) {
     auto *bytes = (uint8_t *)output;
@@ -148,6 +162,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     uint64_t _boundServerID;
     unsigned _boundPort;
     bool _boundSecure;
+    BOOL _preferWebSocket;
     double _pollInterval;
     std::set<int> _brokerClients;
     std::map<uint32_t, Buffer> _tickets;
@@ -165,7 +180,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
 - (instancetype)init {
     if ((self = [super init])) {
         _operations = dispatch_queue_create("su.xash.svenclient.steam", DISPATCH_QUEUE_SERIAL);
-        _generation = 1; _librarySession = 0; _connected = false; _nextJob = 1; _brokerSocket = -1; _brokerGeneration = 0;
+        _generation = 1; _librarySession = 0; _connected = false; _preferWebSocket = YES; _nextJob = 1; _brokerSocket = -1; _brokerGeneration = 0;
         _status = @"Sign in to Steam"; _guardKind = @""; _accountName = SteamCredentials()[@"account"] ?: @"";
         [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"steam_auto_connect": @YES}];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(becameActive) name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -225,6 +240,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     @synchronized (self) { _boundServerID = 0; _boundPort = 0; _boundAddress.clear(); _boundToken.clear(); }
 }
 - (void)connectCM:(uint64_t)generation {
+    _preferWebSocket = YES;
     NSMutableSet<NSString *> *attempted = [NSMutableSet set];
     const uint64_t deadline = milliseconds() + 120000;
     for (unsigned attempt = 0; attempt < 4; ++attempt) {
@@ -235,7 +251,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
             [self retireCM:nil generation:generation excluding:attempted];
             if (attempt == 3 || milliseconds() >= deadline) throw;
             if (attempt == 2) {
-                @synchronized ([GameDataDownloader class]) { gCMDirectoryCache = nil; gCMDirectoryCachedAt = 0; }
+                CMInvalidateDirectoryCaches();
             }
             [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
         }
@@ -245,6 +261,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     std::lock_guard<std::recursive_mutex> lifecycle(_cmLifecycleMutex);
     if (generation != _generation) throw std::runtime_error("Steam login cancelled");
     if (!client) client = _cm;
+    if (client) _preferWebSocket = client->_webSocket == nil;
     if (client && client->_cmHost.length) {
         [excluded addObject:[NSString stringWithFormat:@"%@:%d", client->_cmHost, client->_cmPort]];
         [NSUserDefaults.standardUserDefaults setDouble:NSDate.date.timeIntervalSince1970 forKey:CMFailureKey(client->_cmHost, client->_cmPort)];
@@ -255,6 +272,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     if (generation != _generation) throw std::runtime_error("Steam login cancelled");
     SteamCMClient *client = [[SteamCMClient alloc] initWithOnStatus:nil];
     client->_excludedEndpoints = excluded;
+    client->_preferWebSocket = _preferWebSocket;
     {
         std::lock_guard<std::recursive_mutex> lifecycle(_cmLifecycleMutex);
         [self closeConnection];
@@ -264,7 +282,9 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     NSError *error = nil;
     if (![client connectWithError:&error] || ![client negotiateEncryptionWithError:&error])
         throw std::runtime_error(SteamUTF8(error.localizedDescription ?: @"Could not connect to Steam"));
-    timeval timeout = {}; setsockopt(client->_sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    if (!client->_webSocket) {
+        timeval timeout = {}; setsockopt(client->_sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    }
     client->_readDeadline = UINT64_MAX;
     {
         std::lock_guard<std::recursive_mutex> lifecycle(_cmLifecycleMutex);
@@ -316,9 +336,9 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     auto reply = [self request:(self.loggedIn ? 151 : 9804) body:body method:method expected:147 timeout:60];
     int result = int(value(reply.header, 13, 1));
     if (result == 5) throw std::runtime_error("Check your Steam username and password.");
-    if (result == 56 || result == 88 || result == 89) throw std::runtime_error("Check your Steam Guard code and try again.");
+    if (result == 65 || result == 88 || result == 89) throw std::runtime_error("Check your Steam Guard code and try again.");
     if (result == 84) throw std::runtime_error("Too many Steam login attempts. Please try again later.");
-    if (result != 1 && result != 23) throw std::runtime_error("Steam rejected this request (" + std::to_string(result) + ").");
+    if (result != 1 && result != 29) throw std::runtime_error("Steam rejected this request (" + std::to_string(result) + ").");
     return reply.body;
 }
 - (void)receive:(int)message body:(const Buffer &)body header:(const Buffer &)protoHeader client:(SteamCMClient *)client {
@@ -382,6 +402,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
     dispatch_resume(_heartbeat);
 }
 - (void)tokenLogin:(NSDictionary *)credentials generation:(uint64_t)generation {
+    _preferWebSocket = YES;
     const uint64_t deadline = milliseconds() + 120000;
     NSMutableSet<NSString *> *attempted = [NSMutableSet set];
     SteamReply response;
@@ -410,7 +431,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
             [self retireCM:client generation:generation excluding:attempted];
             if (attempt == 3 || milliseconds() >= deadline) throw;
             if (attempt == 2) {
-                @synchronized ([GameDataDownloader class]) { gCMDirectoryCache = nil; gCMDirectoryCachedAt = 0; }
+                CMInvalidateDirectoryCaches();
             }
             [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
             continue;
@@ -420,7 +441,8 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
         if (result == 1) {
             NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
             [defaults removeObjectForKey:CMFailureKey(client->_cmHost, client->_cmPort)];
-            [defaults setObject:[NSString stringWithFormat:@"%@:%d", client->_cmHost, client->_cmPort] forKey:@"steam_cm_authenticated_endpoint"];
+            [defaults setObject:[NSString stringWithFormat:@"%@:%d", client->_cmHost, client->_cmPort]
+                         forKey:(client->_webSocket ? @"steam_cm_authenticated_wss_endpoint" : @"steam_cm_authenticated_endpoint")];
             authenticatedClient = client;
             break;
         }
@@ -433,7 +455,7 @@ static bool SteamSocketWrite(int socket, const Buffer &data) {
             throw std::runtime_error("Steam sign-in is temporarily unavailable. Please try again later.");
         logToFile(@"Steam CM temporarily unavailable (result=%d); trying another endpoint", result);
         if (attempt == 2) {
-            @synchronized ([GameDataDownloader class]) { gCMDirectoryCache = nil; gCMDirectoryCachedAt = 0; }
+            CMInvalidateDirectoryCaches();
         }
         [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
     }

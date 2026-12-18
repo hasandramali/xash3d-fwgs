@@ -118,13 +118,18 @@ static BOOL CMEndpointHasRecentFailure(NSString *endpoint) {
 // trip (up to 5 s) before each download.
 static NSArray<NSString *> *gCMDirectoryCache = nil;
 static uint64_t gCMDirectoryCachedAt = 0;
+static NSArray<NSString *> *gCMWebSocketDirectoryCache = nil;
+static uint64_t gCMWebSocketDirectoryCachedAt = 0;
 
-static NSArray<NSString *> *CMDirectoryServers() {
+static NSArray<NSString *> *CMDirectoryServersForTransport(BOOL webSocket) {
     @synchronized ([GameDataDownloader class]) {
-        if (gCMDirectoryCache.count && svensteam::milliseconds() - gCMDirectoryCachedAt < 30ull * 60 * 1000)
-            return gCMDirectoryCache;
+        NSArray<NSString *> *cached = webSocket ? gCMWebSocketDirectoryCache : gCMDirectoryCache;
+        uint64_t cachedAt = webSocket ? gCMWebSocketDirectoryCachedAt : gCMDirectoryCachedAt;
+        if (cached.count && svensteam::milliseconds() - cachedAt < 30ull * 60 * 1000) return cached;
     }
-    NSArray<NSString *> *directories = @[
+    NSArray<NSString *> *directories = webSocket ? @[
+        @"https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=websockets&maxcount=20"
+    ] : @[
         @"https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=netfilter&maxcount=100",
         @"https://api.steampowered.com/ISteamDirectory/GetCMList/v1/?cellid=0"
     ];
@@ -157,7 +162,7 @@ static NSArray<NSString *> *CMDirectoryServers() {
         for (id record in records) {
             NSString *endpoint;
             if (directoryIndex == 0) {
-                if (![record isKindOfClass:NSDictionary.class] || ![record[@"type"] isEqual:@"netfilter"]) continue;
+                if (![record isKindOfClass:NSDictionary.class] || ![record[@"type"] isEqual:(webSocket ? @"websockets" : @"netfilter")]) continue;
                 endpoint = record[@"endpoint"] ?: record[@"endPoint"];
             } else {
                 endpoint = record;
@@ -172,16 +177,29 @@ static NSArray<NSString *> *CMDirectoryServers() {
             if (host.length && port > 0 && port <= 65535 && ![servers containsObject:endpoint]) [servers addObject:endpoint];
         }
         if (servers.count) {
-            logToFile(@"Steam Directory returned %lu TCP CM servers", (unsigned long)servers.count);
+            logToFile(@"Steam Directory returned %lu %@ CM servers", (unsigned long)servers.count, webSocket ? @"WSS" : @"TCP");
             @synchronized ([GameDataDownloader class]) {
-                gCMDirectoryCache = [servers copy];
-                gCMDirectoryCachedAt = svensteam::milliseconds();
+                if (webSocket) {
+                    gCMWebSocketDirectoryCache = [servers copy]; gCMWebSocketDirectoryCachedAt = svensteam::milliseconds();
+                } else {
+                    gCMDirectoryCache = [servers copy]; gCMDirectoryCachedAt = svensteam::milliseconds();
+                }
             }
             return servers;
         }
     }
     @synchronized ([GameDataDownloader class]) {
-        return gCMDirectoryCache ?: @[];
+        return (webSocket ? gCMWebSocketDirectoryCache : gCMDirectoryCache) ?: @[];
+    }
+}
+
+static NSArray<NSString *> *CMDirectoryServers() { return CMDirectoryServersForTransport(NO); }
+static NSArray<NSString *> *CMWebSocketDirectoryServers() { return CMDirectoryServersForTransport(YES); }
+
+static void CMInvalidateDirectoryCaches() {
+    @synchronized ([GameDataDownloader class]) {
+        gCMDirectoryCache = nil; gCMDirectoryCachedAt = 0;
+        gCMWebSocketDirectoryCache = nil; gCMWebSocketDirectoryCachedAt = 0;
     }
 }
 
@@ -573,6 +591,8 @@ static NSData *gzipDecompress(NSData *data) {
 
 #pragma mark - Steam CM Client
 
+#include "SteamCMWebSocket.inc"
+
 @interface SteamCMClient : NSObject {
 @public
     std::mutex _writeMutex;
@@ -591,6 +611,8 @@ static NSData *gzipDecompress(NSData *data) {
     NSString *_cmHost;
     int _cmPort;
     NSSet<NSString *> *_excludedEndpoints;
+    SvenCMWebSocket *_webSocket;
+    BOOL _preferWebSocket;
 }
 - (instancetype)initWithOnStatus:(void(^)(NSString *))os;
 - (BOOL)connectWithError:(NSError **)error;
@@ -607,7 +629,7 @@ static NSData *gzipDecompress(NSData *data) {
 @implementation SteamCMClient
 
 - (instancetype)initWithOnStatus:(void(^)(NSString *))os {
-    if (self = [super init]) { _closed = false; _sock = -1; _encrypted = NO; _currentSessionId = 0; _currentSteamId = ANON_STEAM_ID; _onStatus = os; _heartbeatSeconds = 9; _heartbeatRunning = NO; _nextJobId = 1; }
+    if (self = [super init]) { _closed = false; _sock = -1; _encrypted = NO; _preferWebSocket = YES; _currentSessionId = 0; _currentSteamId = ANON_STEAM_ID; _onStatus = os; _heartbeatSeconds = 9; _heartbeatRunning = NO; _nextJobId = 1; }
     return self;
 }
 - (void)dealloc { [self stopHeartbeat]; [self disconnect]; }
@@ -642,6 +664,42 @@ static NSData *gzipDecompress(NSData *data) {
 
 - (BOOL)connectWithError:(NSError **)error {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (_preferWebSocket) {
+        NSMutableArray<NSString *> *endpoints = [NSMutableArray array];
+        NSString *last = [defaults stringForKey:@"steam_cm_authenticated_wss_endpoint"];
+        if (last.length) [endpoints addObject:last];
+        [endpoints addObjectsFromArray:CMWebSocketDirectoryServers()];
+        NSMutableArray<NSString *> *available = [NSMutableArray array];
+        NSMutableArray<NSString *> *failed = [NSMutableArray array];
+        for (NSString *endpoint in [[NSOrderedSet orderedSetWithArray:endpoints] array]) {
+            if ([_excludedEndpoints containsObject:endpoint]) continue;
+            [(CMEndpointHasRecentFailure(endpoint) ? failed : available) addObject:endpoint];
+        }
+        [available addObjectsFromArray:failed];
+        for (NSUInteger index = 0; index < MIN((NSUInteger)2, available.count) && !_closed; ++index) {
+            NSString *endpoint = available[index];
+            NSRange separator = [endpoint rangeOfString:@":" options:NSBackwardsSearch];
+            if (separator.location == NSNotFound || !separator.location) continue;
+            NSString *host = [[endpoint substringToIndex:separator.location] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"[]"]];
+            NSInteger port = [[endpoint substringFromIndex:separator.location + 1] integerValue];
+            SvenCMWebSocket *transport = [[SvenCMWebSocket alloc] init];
+            @synchronized (self) {
+                if (_closed) return NO;
+                _webSocket = transport;
+            }
+            NSError *failure = nil;
+            if ([transport openHost:host port:port error:&failure] && !_closed) {
+                _cmHost = [endpoint substringToIndex:separator.location]; _cmPort = (int)port;
+                logToFile(@"Connected to Steam CM via WSS %@", endpoint);
+                return YES;
+            }
+            [transport close];
+            if (_closed) return NO;
+            @synchronized (self) { _webSocket = nil; }
+            [defaults setDouble:NSDate.date.timeIntervalSince1970 forKey:CMFailureKey([endpoint substringToIndex:separator.location], (int)port)];
+            logToFile(@"Steam CM WSS connect failed %@: %@", endpoint, failure.localizedDescription);
+        }
+    }
     NSString *preferredEndpoint = [defaults stringForKey:@"steam_cm_preferred_endpoint"];
     NSString *defaultEndpoint = CMDefaultEndpoint();
     NSString *lastHost = [defaults stringForKey:@"steam_cm_last_host"];
@@ -748,12 +806,21 @@ static NSData *gzipDecompress(NSData *data) {
 
 - (void)disconnect {
     _closed = true; [self stopHeartbeat];
+    SvenCMWebSocket *webSocket;
+    @synchronized (self) { webSocket = _webSocket; }
+    [webSocket close];
     int descriptor = _sock.exchange(-1);
     if (descriptor >= 0) { shutdown(descriptor, SHUT_RDWR); close(descriptor); }
 }
 
 - (void)sendRaw:(const bytes &)d {
     std::lock_guard<std::mutex> lock(_writeMutex);
+    if (_webSocket) {
+        NSError *error = nil;
+        if (![_webSocket sendData:[NSData dataWithBytes:d.data() length:d.size()] error:&error])
+            throw std::runtime_error("Steam WebSocket connection lost while sending data");
+        return;
+    }
     uint32_t len = (uint32_t)d.size(), magic = TCP_MAGIC;
     uint8_t h[8]; memcpy(h, &len, 4); memcpy(h+4, &magic, 4);
     logToFile(@"sendRaw: len=%u magic=0x%08x", len, magic);
@@ -836,17 +903,25 @@ static NSData *gzipDecompress(NSData *data) {
 }
 
 - (BOOL)readMessageWithEmsg:(int*)oe body:(bytes*)ob isProto:(BOOL*)op header:(bytes*)oh error:(NSError**)err {
-    uint8_t lb[4]; if (![self readExact:lb length:4]) { logToFile(@"readMessage: failed reading len"); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Closed reading len"}]; return NO; }
-    int32_t pl = readInt32LE(lb, 0);
-    logToFile(@"readMessage: packetLen=%d encrypted=%d", pl, _encrypted);
-    uint8_t mb[4]; if (![self readExact:mb length:4]) { logToFile(@"readMessage: failed reading magic after len=%d", pl); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Closed reading magic"}]; return NO; }
-    int32_t magic = readInt32LE(mb,0);
-    if (magic != TCP_MAGIC) { logToFile(@"readMessage: BAD MAGIC 0x%08x (expected 0x%08x)", magic, TCP_MAGIC); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Bad magic"}]; return NO; }
-    if (pl < 4 || pl > 1000000) { logToFile(@"readMessage: BAD LEN %d", pl); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"Bad len %d",pl]}]; return NO; }
-    bytes ep((size_t)pl); if (![self readExact:ep.data() length:(size_t)pl]) { logToFile(@"readMessage: failed reading %d byte payload", pl); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Closed reading payload"}]; return NO; }
     bytes payload;
-    if (_encrypted) { try { logToFile(@"readMessage: decrypting %zu bytes...", ep.size()); payload = decryptAES(_sessionKey, ep.data(), ep.size()); logToFile(@"readMessage: decrypted to %zu bytes", payload.size()); } catch (...) { logToFile(@"readMessage: DECRYPT FAILED"); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Decrypt failed"}]; return NO; } }
-    else payload = ep;
+    if (_webSocket) {
+        uint64_t deadline = _readDeadline ? _readDeadline : svensteam::milliseconds() + 15000;
+        NSData *message = [_webSocket receiveUntil:deadline error:err];
+        if (!message) return NO;
+        const uint8_t *data = (const uint8_t *)message.bytes;
+        payload.assign(data, data + message.length);
+    } else {
+        uint8_t lb[4]; if (![self readExact:lb length:4]) { logToFile(@"readMessage: failed reading len"); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Closed reading len"}]; return NO; }
+        int32_t pl = readInt32LE(lb, 0);
+        logToFile(@"readMessage: packetLen=%d encrypted=%d", pl, _encrypted);
+        uint8_t mb[4]; if (![self readExact:mb length:4]) { logToFile(@"readMessage: failed reading magic after len=%d", pl); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Closed reading magic"}]; return NO; }
+        int32_t magic = readInt32LE(mb,0);
+        if (magic != TCP_MAGIC) { logToFile(@"readMessage: BAD MAGIC 0x%08x (expected 0x%08x)", magic, TCP_MAGIC); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Bad magic"}]; return NO; }
+        if (pl < 4 || pl > 1000000) { logToFile(@"readMessage: BAD LEN %d", pl); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"Bad len %d",pl]}]; return NO; }
+        bytes ep((size_t)pl); if (![self readExact:ep.data() length:(size_t)pl]) { logToFile(@"readMessage: failed reading %d byte payload", pl); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Closed reading payload"}]; return NO; }
+        if (_encrypted) { try { logToFile(@"readMessage: decrypting %zu bytes...", ep.size()); payload = decryptAES(_sessionKey, ep.data(), ep.size()); logToFile(@"readMessage: decrypted to %zu bytes", payload.size()); } catch (...) { logToFile(@"readMessage: DECRYPT FAILED"); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Decrypt failed"}]; return NO; } }
+        else payload = ep;
+    }
     if (payload.size() < 8) { logToFile(@"readMessage: payload too small %zu", payload.size()); if (err) *err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Payload too small"}]; return NO; }
     int re = readInt32LE(payload.data(), 0); BOOL ip = (re & PROTO_MASK) != 0;
     size_t off = 4;
@@ -858,6 +933,7 @@ static NSData *gzipDecompress(NSData *data) {
 }
 
 - (BOOL)negotiateEncryptionWithError:(NSError **)error {
+    if (_webSocket) { _encrypted = NO; return YES; }
     arc4random_buf(_sessionKey, 32); _encrypted = NO;
     [self status:@"Waiting for encrypt request..."];
     logToFile(@"Waiting for ChannelEncryptRequest...");

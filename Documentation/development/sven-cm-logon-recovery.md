@@ -180,5 +180,41 @@ official directory endpoints. Anonymous logon succeeded over verified TLS on
 two CMs, with the connected socket's local IPv4 available to ticket construction.
 This verifies the new wire path, **not** the user's refresh token or broker
 authorization. A full APK build, real account sign-in and device reconnect
-remain to be tested. The iOS transport remains TCP in this change; no iOS WSS
-parity or server/client gameplay change is claimed.
+remain to be tested. At that Android-only stage the iOS transport remained TCP;
+the follow-up below adds its WSS path. No server/client gameplay change is claimed.
+
+## iOS WSS follow-up
+
+`SteamCMWebSocket.inc` uses the iOS 13+ system `NSURLSessionWebSocketTask`.
+The existing deployment target is already iOS 13. Certificate and hostname
+verification remain with the system; redirects are rejected, and there is no
+custom trust callback or automatic WebSocket ping loop. The open/send deadline
+is eight seconds. Receive waits respect the existing CM request deadline and
+are woken when the connection closes. Binary PDUs remain unwrapped, and TLS
+replaces the legacy RSA/AES envelope on this transport only.
+
+The shared CM client used by login and the anonymous downloader prefers WSS,
+then falls back to TCP. The directory cache is separate per transport and is
+invalidated for both during bounded recovery. Account logon 20/48 and transport
+failure switch preference for the next attempt; the retiring client's transport
+is kept identifiable even after reader teardown. An authenticated WSS endpoint
+is stored separately, never as a TCP mirror. Existing manually selected TCP
+mirrors still apply to the TCP fallback. The broker and P2P payload logic are
+unchanged. Since URLSession does not expose a BSD descriptor, logon obtains a
+non-loopback local IPv4 from active interfaces when no TCP descriptor exists;
+this is an interface fallback, not proof of the exact route on a VPN.
+
+Native receive limits match Android: a maximum 1 MB frame, 64 queued messages
+and 4 MB queued bytes. Overflows terminate the connection, clear queued data
+and wake readers. A separate serial URLSession delegate queue handles network
+callbacks without blocking the main UI. Closing also cancels/invalidate the
+session to break delegate ownership; late callbacks cannot reopen a closed
+transport. Guard result mappings now match Android (29/65).
+
+The targeted suite reports eight passing tests and one skipped native Apple
+test on Termux. iOS checks in that run are source-boundary checks, not a native
+build. `test_native_ios_queue_and_callbacks` compiles the actual transport
+against Foundation on macOS and exercises controlled binary callbacks, bounded
+queues, close wakeups and late opens. It is intentionally skipped without
+Apple Foundation. A full Xcode build, iOS account sign-in, anonymous install,
+broker ticket and background/reconnect device tests remain required.
