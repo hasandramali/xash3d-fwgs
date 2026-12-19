@@ -5,6 +5,7 @@ import android.util.Base64
 import android.util.Log
 import android.os.Handler
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.io.File
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
@@ -23,6 +24,7 @@ import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -33,6 +35,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
@@ -48,6 +52,19 @@ class GameDataDownloader(private val ctx: Context) {
         private const val CDN_READ_TIMEOUT_MS = 10000
         // Anonymous logins get no answer to the free-license request.
         private const val LICENSE_READ_TIMEOUT_MS = 1500
+        // Anonymous-logon CM rotation budget (mirrors SteamAuthManager.recoverCM):
+        // enough endpoints to ride out a busy/retired CM, bounded so a hard
+        // Steam-side outage still fails fast instead of looping forever.
+        private const val MAX_CM_LOGIN_ATTEMPTS = 5
+        // Per-attempt anonymous-logon deadline (incl. WSS, whose receive
+        // has no socket timeout): on expiry the transport is closed from
+        // the loop so a silent endpoint cannot wedge the download.
+        private const val CM_LOGIN_TIMEOUT_MS = 30_000L
+
+        // One CM connection attempt: endpoint + transport. Kept on the
+        // outer class because Kotlin forbids class declarations inside
+        // the inner SteamCMClient.
+        private data class CmAttempt(val host: String, val port: Int, val useWebSocket: Boolean)
 
         val GAMES = linkedMapOf(
             "valve" to GameInfo(90, listOf(71, 4, 1), "Half-Life", 400_000_000L),
@@ -314,17 +331,59 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
             val client = SteamCMClient { msg ->
                 Handler(android.os.Looper.getMainLooper()).post { onStatus(msg) }
             }
-            try {
-                client.connect()
-            } catch (e: Exception) { throw Exception("[connect] ${e.message}", e) }
 
-            val logonResult: Boolean
-            try {
-                logonResult = client.anonymousLogin()
-            } catch (e: Exception) { throw Exception("[login] ${e.message}", e) }
-            if (!logonResult) {
+            // Anonymous-logon rotation (mirrors SteamAuthManager.recoverCM):
+            // one CM answering a transient rejection (20 ServiceUnavailable,
+            // 48 TryAnotherCM, timeout...) must not fail the whole download.
+            // Try the next candidate endpoint instead, remember the failed
+            // one so later runs deprioritize it, and back off between
+            // attempts. Anonymous logon carries no credentials, so rotating
+            // endpoints cannot lock anything; rate-limit (84) is the one
+            // code where more CMs cannot help, so stop there.
+            var loggedOn = false
+            var lastLoginError: Exception? = null
+            // Interleaved TCP/WSS plan (mirrors SteamAuthManager.recoverCM
+            // transport flip): TCP first (historical path), then WSS, then
+            // next TCP, ... so losing one transport family entirely still
+            // leaves the other to fall back on.
+            val attempts = client.cmAttempts().take(MAX_CM_LOGIN_ATTEMPTS)
+            if (attempts.isEmpty()) {
+                return@withContext Result.failure(Exception("[connect] No Steam CM server reachable, try change SteamCM mirror"))
+            }
+            for ((attempt, endpoint) in attempts.withIndex()) {
+                val label = "${endpoint.host}:${endpoint.port}${if (endpoint.useWebSocket) " via WSS" else ""}"
+                try {
+                    client.connectTo(endpoint.host, endpoint.port, endpoint.useWebSocket)
+                    loggedOn = try {
+                        val loginAttempt = async(Dispatchers.IO) { client.anonymousLogin() }
+                        withTimeout(CM_LOGIN_TIMEOUT_MS) { loginAttempt.await() }
+                    } catch (e: TimeoutCancellationException) {
+                        // Blocking receive cannot be cancelled cooperatively:
+                        // close the transport so the login thread unblocks.
+                        client.disconnect()
+                        throw IOException("Steam CM logon timed out")
+                    }
+                    if (loggedOn) {
+                        client.markCMSuccess()
+                        break
+                    }
+                    Log.w("SteamCM", "[login] Anonymous logon rejected at $label eresult=${client.lastLogonResult}, trying next CM")
+                    lastLoginError = Exception("[login] Steam login failed eresult=${client.lastLogonResult}")
+                } catch (e: CancellationException) {
+                    client.disconnect()
+                    throw e
+                } catch (e: Exception) {
+                    lastLoginError = Exception("[login] ${e.message}", e)
+                    Log.w("SteamCM", "[login] Attempt at $label failed: ${e.message}, trying next CM")
+                }
+                client.markCMFailure(endpoint.host, endpoint.port)
                 client.disconnect()
-                return@withContext Result.failure(Exception("[login] Steam login failed"))
+                if (client.lastLogonResult == 84) break // ER_RATE_LIMIT_EXCEEDED: same client IP everywhere
+                if (attempt < attempts.lastIndex) delay(500L * (attempt + 1))
+            }
+            if (!loggedOn) {
+                client.disconnect()
+                return@withContext Result.failure(lastLoginError ?: Exception("[login] Steam login failed"))
             }
 
             try {
@@ -552,7 +611,114 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
         private var currentSessionId: Int = 0
         private var currentSteamId: Long = ANON_STEAM_ID
 
-        suspend fun connect() {
+        // Last CM logon eresult seen by anonymousLogin on this attempt
+        // (-1 = none received). Lets the download loop rotate to the
+        // next CM on transient rejections instead of failing outright.
+        var lastLogonResult: Int = -1
+            private set
+
+        private var currentEndpoint: Pair<String, Int>? = null
+
+        // Active transport: null = raw TCP CM socket, non-null = WSS CM
+        // (mirrors SteamAuthManager.cmWebSocket). WSS framing has no
+        // TCP len/magic and no AES channel (TLS is the security layer).
+        private var webSocket: SteamCMWebSocket? = null
+
+        @Volatile private var wssDirectoryCache: List<Pair<String, Int>> = emptyList()
+        @Volatile private var wssDirectoryCachedAt = 0L
+
+        // Same failure bookkeeping as SteamAuthManager (shared
+        // "steam_auth" prefs + key scheme): a CM that just rejected a
+        // logon is deprioritized by orderedCMServers() for 6 hours, so
+        // one busy/retired endpoint cannot wedge every future run.
+        private fun cmFailureKey(host: String, port: Int) = "cm_connect_failed:$host:$port"
+
+        fun markCMFailure(host: String, port: Int) {
+            ctx.getSharedPreferences("steam_auth", Context.MODE_PRIVATE)
+                .edit().putLong(cmFailureKey(host, port), System.currentTimeMillis()).apply()
+        }
+
+        fun markCMSuccess() {
+            currentEndpoint?.let { (host, port) ->
+                val prefix = if (webSocket != null) "last_wss_cm" else "last_cm"
+                ctx.getSharedPreferences("steam_auth", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("${prefix}_host", host)
+                    .putInt("${prefix}_port", port)
+                    .remove(cmFailureKey(host, port))
+                    .apply()
+            }
+        }
+
+        private fun hasRecentCMFailure(host: String, port: Int): Boolean {
+            val prefs = ctx.getSharedPreferences("steam_auth", Context.MODE_PRIVATE)
+            val failedAt = prefs.getLong(cmFailureKey(host, port), 0L)
+            if (failedAt == 0L) return false
+            val age = System.currentTimeMillis() - failedAt
+            if (age >= 0 && age < 6L * 60 * 60 * 1000) return true
+            prefs.edit().remove(cmFailureKey(host, port)).apply()
+            return false
+        }
+
+        // WSS CM discovery, mirroring SteamAuthManager.webSocketCMServers:
+        // last-known-good WSS endpoint first, then the live directory
+        // answer, recent failures sunk to the back.
+        private fun webSocketCMServers(): List<Pair<String, Int>> {
+            val age = System.currentTimeMillis() - wssDirectoryCachedAt
+            if (wssDirectoryCache.isEmpty() || age !in 0 until 30L * 60 * 1000) {
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = URL("https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=websockets&maxcount=20")
+                        .openConnection() as HttpURLConnection
+                    connection.connectTimeout = 5_000
+                    connection.readTimeout = 5_000
+                    val response = connection.inputStream.bufferedReader().use { it.readText() }
+                    val servers = org.json.JSONObject(response).getJSONObject("response").getJSONArray("serverlist")
+                    val endpoints = buildList {
+                        for (index in 0 until servers.length()) {
+                            val server = servers.optJSONObject(index) ?: continue
+                            if (server.optString("type") != "websockets") continue
+                            val endpoint = server.optString("endPoint").ifBlank { server.optString("endpoint") }
+                            val separator = endpoint.lastIndexOf(':')
+                            if (separator <= 0) continue
+                            val host = endpoint.substring(0, separator).trim('[', ']')
+                            val port = endpoint.substring(separator + 1).toIntOrNull() ?: continue
+                            if (host.isNotBlank() && port in 1..65535) add(host to port)
+                        }
+                    }.distinct()
+                    if (endpoints.isNotEmpty()) {
+                        wssDirectoryCache = endpoints
+                        wssDirectoryCachedAt = System.currentTimeMillis()
+                    }
+                } catch (error: Exception) {
+                    Log.w("SteamCM", "Steam WebSocket directory unavailable: ${error.message}")
+                } finally {
+                    connection?.disconnect()
+                }
+            }
+            val prefs = ctx.getSharedPreferences("steam_auth", Context.MODE_PRIVATE)
+            val lastHost = prefs.getString("last_wss_cm_host", null)
+            val lastPort = prefs.getInt("last_wss_cm_port", 0)
+            val last = if (!lastHost.isNullOrBlank() && lastPort in 1..65535) listOf(lastHost to lastPort) else emptyList()
+            return (last + wssDirectoryCache).distinct().sortedBy { (host, port) -> hasRecentCMFailure(host, port) }
+        }
+
+        // Interleaved TCP/WSS attempt plan (mirrors the transport flip in
+        // SteamAuthManager.recoverCM): TCP first (historical path), then
+        // WSS, then next TCP, ... Losing a whole transport family (e.g.
+        // Steam retiring raw-TCP CMs) still leaves the other one usable.
+        suspend fun cmAttempts(): List<CmAttempt> {
+            val tcp = cmCandidates().map { CmAttempt(it.first, it.second, false) }
+            val wss = webSocketCMServers().map { CmAttempt(it.first, it.second, true) }
+            val plan = mutableListOf<CmAttempt>()
+            for (i in 0 until maxOf(tcp.size, wss.size)) {
+                tcp.getOrNull(i)?.let { plan.add(it) }
+                wss.getOrNull(i)?.let { plan.add(it) }
+            }
+            return plan.distinct()
+        }
+
+        suspend fun cmCandidates(): List<Pair<String, Int>> {
             val auth = SteamAuthManager.get(ctx)
             val choices = auth.getCMServerChoices()
             val discovered = choices.mapNotNull { choice ->
@@ -568,36 +734,69 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
                 val port = if (separator > 0) endpoint.substring(separator + 1).toIntOrNull() else null
                 if (separator > 0 && port != null && port in 1..65535) endpoint.substring(0, separator) to port else null
             }
-            val candidates = (listOfNotNull(preferred) + discovered + CM_SERVERS).distinct()
-            suspendCancellableCoroutine<Unit> { cont ->
+            return (listOfNotNull(preferred) + discovered + CM_SERVERS).distinct()
+        }
+
+        suspend fun connectTo(host: String, port: Int, useWebSocket: Boolean = false) {
+            lastLogonResult = -1
+            if (useWebSocket) {
+                Log.d("SteamCM", "Connecting to $host:$port via WSS...")
+                val transport = SteamCMWebSocket()
+                transport.open(host, port)
+                webSocket = transport
+                socket = null
+                input = null
+                output = null
+                Log.d("SteamCM", "Connected to $host:$port via WSS!")
+                onStatus("Connected to Steam via WSS")
+            } else {
+                Log.d("SteamCM", "Connecting to $host:$port...")
+                val sock = Socket()
+                sock.connect(InetSocketAddress(host, port), 10000)
+                sock.soTimeout = 5000
+                webSocket?.close()
+                webSocket = null
+                socket = sock
+                input = sock.getInputStream()
+                output = sock.getOutputStream()
+                Log.d("SteamCM", "Connected to $host:$port!")
+                onStatus("Connected to Steam")
+            }
+            currentEndpoint = host to port
+            lastLogonResult = -1
+            // Fresh session state for this attempt (previous CM may
+            // have stamped a session id/steam id onto the client).
+            currentSteamId = ANON_STEAM_ID
+            currentSessionId = 0
+            encrypted = false
+        }
+
+        suspend fun connect() {
+            var lastError: Exception? = null
+            for ((host, port) in cmCandidates()) {
                 try {
-                    for ((host, port) in candidates) {
-                        try {
-                            Log.d("SteamCM", "Connecting to $host:$port...")
-                            val sock = Socket()
-                            sock.connect(InetSocketAddress(host, port), 10000)
-                            sock.soTimeout = 5000
-                            socket = sock
-                            input = sock.getInputStream()
-                            output = sock.getOutputStream()
-                            Log.d("SteamCM", "Connected to $host:$port!")
-                            onStatus("Connected to Steam")
-                            cont.resume(Unit)
-                            return@suspendCancellableCoroutine
-                        } catch (e: Exception) {
-                            Log.d("SteamCM", "Failed $host:$port: ${e.message}")
-                        }
-                    }
-                    cont.resumeWithException(Exception("[connect] No Steam CM server reachable, try change SteamCM mirror"))
+                    connectTo(host, port)
+                    return
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    cont.resumeWithException(e)
+                    lastError = e
+                    Log.d("SteamCM", "Failed $host:$port: ${e.message}")
                 }
             }
+            throw Exception("[connect] No Steam CM server reachable, try change SteamCM mirror", lastError)
         }
 
         fun disconnect() {
             try { heartbeatJob?.interrupt() } catch (_: Exception) { }
             try { socket?.close() } catch (_: Exception) { }
+            try { webSocket?.close() } catch (_: Exception) { }
+            heartbeatJob = null
+            socket = null
+            input = null
+            output = null
+            webSocket = null
+            currentEndpoint = null
         }
 
         private fun startHeartbeat(intervalSeconds: Int) {
@@ -623,9 +822,20 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
 
         suspend fun anonymousLogin(): Boolean = suspendCancellableCoroutine { cont ->
             try {
+                lastLogonResult = -1
                 SecureRandom().nextBytes(sessionKey)
                 encrypted = false
 
+                if (webSocket != null) {
+                    // WSS CM: TLS replaces the ChannelEncrypt handshake
+                    // (mirrors SteamAuthManager.doHandshake): no AES
+                    // channel, ClientHello goes out immediately.
+                    Log.d("SteamCM", "[login] WSS transport: skipping channel encrypt handshake")
+                    encrypted = false
+                    onStatus("Connecting Steam...")
+                    Log.d("SteamCM", "[login] Sending ClientHello...")
+                    sendProtobufMsg(9805, buildClientHello(), buildProtoHeader(ANON_STEAM_ID, 0))
+                } else {
                 Log.d("SteamCM", "[login] Waiting for ChannelEncryptRequest...")
                 val (recvEmsg, encReqBody, isProto) = readMessage()
                 Log.d("SteamCM", "[login] Got msg: emsg=$recvEmsg isProto=$isProto bodySize=${encReqBody.size}")
@@ -695,6 +905,7 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
                 val eresult = Proto.readInt32LE(resultBody, 0)
                 Log.d("SteamCM", "[login] eresult=$eresult")
                 if (eresult != 1) {
+                    lastLogonResult = eresult
                     throw Exception("Encryption handshake FAILED: eresult=$eresult")
                 }
                 encrypted = true
@@ -706,6 +917,7 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
                 sendProtobufMsg(9805, helloBody, helloHeader)
 
                 Thread.sleep(100)
+                }
 
                 Log.d("SteamCM", "[login] Building ClientLogon message...")
                 val logonBody = buildLogonBody()
@@ -814,6 +1026,7 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
                                             val subRdr = ProtoReader(subBody)
                                             val eresultTag = subRdr.readVarint()
                                             val loginResult = subRdr.readVarint()
+                                            lastLogonResult = loginResult
                                             Log.d("SteamCM", "[login] Logon response eresult=$loginResult (tag=$eresultTag) headerLen=$headerLen subOff=$subOff subBody.size=${subBody.size} subBodyHex=${subBody.take(16).joinToString("") { "%02X".format(it) }}")
                                             if (loginResult == 1) {
                                                 Log.d("SteamCM", "[login] Logon success!")
@@ -848,10 +1061,32 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
                                 val rdr = ProtoReader(body)
                                 val eresultTag = rdr.readVarint()
                                 val loginResult = rdr.readVarint()
+                                lastLogonResult = loginResult
                                 Log.d("SteamCM", "[login] Direct logon response eresult=$loginResult (tag=$eresultTag)")
                                 if (loginResult == 1) {
                                     Log.d("SteamCM", "[login] Logon success!")
                                     success = true
+                                    // Same heartbeat handling as the Multi
+                                    // branch: without it long downloads lose
+                                    // the CM session mid-transfer.
+                                    while (rdr.remaining > 0) {
+                                        val tag = rdr.readVarint()
+                                        val fn = tag shr 3
+                                        val wt = tag and 0x7
+                                        if (fn == 2 && wt == 0) {
+                                            heartbeatSeconds = rdr.readVarint()
+                                            Log.d("SteamCM", "[login] heartbeat_seconds=$heartbeatSeconds")
+                                        } else {
+                                            when (wt) {
+                                                0 -> rdr.readVarint64()
+                                                1 -> rdr.skip(8)
+                                                2 -> { val len = rdr.readVarint(); rdr.skip(len) }
+                                                5 -> rdr.skip(4)
+                                                else -> rdr.skipField()
+                                            }
+                                        }
+                                    }
+                                    startHeartbeat(heartbeatSeconds)
                                 } else {
                                     Log.e("SteamCM", "[login] Logon FAILED: eresult=$loginResult")
                                 }
@@ -1297,6 +1532,15 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
         }
 
         private fun readMessage(): Triple<Int, ByteArray, Boolean> {
+            // WSS CMs deliver one framed Steam packet per WebSocket
+            // message (no TCP len/magic, no AES channel: TLS is the
+            // transport security), mirroring SteamAuthManager.readPacket.
+            val wsTransport = webSocket
+            val payload: ByteArray = if (wsTransport != null) {
+                val wsPayload = wsTransport.receive()
+                Log.d("SteamCM", "[read] WSS payload=${wsPayload.size} bytes")
+                wsPayload
+            } else {
             val packetLen: Int
             val rawFirst4: String
             try {
@@ -1349,7 +1593,7 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
                 throw Exception("readMessage: readExact packetLen=$packetLen size=$packetLen failed", e)
             }
             val payloadHex = encryptedPayload.take(16).joinToString("") { "%02X".format(it) } + if (encryptedPayload.size > 16) "..." else ""
-            val payload = if (encrypted) {
+            val tcpPayload = if (encrypted) {
                 Log.d("SteamCM", "[read] encrypted=true, trying to decrypt ${encryptedPayload.size} bytes...")
                 try {
                     val decrypted = decryptAES(encryptedPayload)
@@ -1363,6 +1607,8 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
                 }
             } else {
                 encryptedPayload
+            }
+            tcpPayload
             }
             if (payload.size < 8)
                 throw Exception("readMessage: SUSPICIOUS payload.size=${payload.size} encrypted=$encrypted")
@@ -1406,6 +1652,12 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
         }
 
         private fun sendRaw(data: ByteArray) {
+            val wsTransport = webSocket
+            if (wsTransport != null) {
+                wsTransport.send(data)
+                Log.d("SteamCM", "[sendRaw] WSS sent ${data.size} bytes")
+                return
+            }
             val final = ByteArray(data.size + 8)
             Proto.packInt32(data.size).copyInto(final, 0)
             Proto.packInt32(TCP_MAGIC).copyInto(final, 4)
@@ -1430,6 +1682,15 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
             Log.d("SteamCM", "[sendProtobuf] rawPayload FULL hex=${rawPayload.joinToString("") { "%02X".format(it) }}")
             val finalPayload = if (encrypted) encryptAES(rawPayload) else rawPayload
             Log.d("SteamCM", "[sendProtobuf] finalPayload hex=${finalPayload.take(48).joinToString("") { "%02X".format(it) }}...")
+
+            // WSS: one WebSocket binary message per Steam packet, no TCP
+            // len/magic framing (encrypted stays false: TLS secures it).
+            val wsTransport = webSocket
+            if (wsTransport != null) {
+                wsTransport.send(finalPayload)
+                Log.d("SteamCM", "[sendProtobuf] WSS sent emsg=$emsg")
+                return
+            }
 
             val final = ByteArray(finalPayload.size + 8)
             Proto.packInt32(finalPayload.size).copyInto(final, 0)
