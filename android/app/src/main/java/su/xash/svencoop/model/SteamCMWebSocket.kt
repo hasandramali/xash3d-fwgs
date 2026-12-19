@@ -3,6 +3,7 @@ package su.xash.svencoop.model
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -114,8 +115,22 @@ internal class SteamCMWebSocket : WebSocketListener() {
         fail(IOException("Steam WebSocket closed ($code)"))
     }
 
-    fun receive(): ByteArray = synchronized(monitor) {
-        while (messages.isEmpty() && failure == null) monitor.wait()
+    fun receive(): ByteArray = receive(0L)
+
+    // Timed variant mirroring a TCP socket soTimeout: throws
+    // SocketTimeoutException when no complete message arrives within
+    // timeoutMs. timeoutMs <= 0 waits indefinitely (receive()).
+    fun receive(timeoutMs: Long): ByteArray = synchronized(monitor) {
+        if (timeoutMs > 0L) {
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+            while (messages.isEmpty() && failure == null) {
+                val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+                if (remainingMs <= 0L) throw SocketTimeoutException("Steam WebSocket receive timed out")
+                monitor.wait(remainingMs)
+            }
+        } else {
+            while (messages.isEmpty() && failure == null) monitor.wait()
+        }
         failure?.let { throw it }
         messages.removeFirst().also { pendingBytes -= it.size }
     }

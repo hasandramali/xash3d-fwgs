@@ -342,10 +342,11 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
             // code where more CMs cannot help, so stop there.
             var loggedOn = false
             var lastLoginError: Exception? = null
-            // Interleaved TCP/WSS plan (mirrors SteamAuthManager.recoverCM
-            // transport flip): TCP first (historical path), then WSS, then
-            // next TCP, ... so losing one transport family entirely still
-            // leaves the other to fall back on.
+            // Interleaved WSS-first plan (mirrors SteamAuthManager.recoverCM
+            // transport flip, which also starts from WebSocket): WSS first
+            // (faster, and the transport Steam is moving to), then TCP as
+            // fallback, alternating — on the healthy path the first WSS
+            // candidate succeeds and raw TCP is never touched at all.
             val attempts = client.cmAttempts().take(MAX_CM_LOGIN_ATTEMPTS)
             if (attempts.isEmpty()) {
                 return@withContext Result.failure(Exception("[connect] No Steam CM server reachable, try change SteamCM mirror"))
@@ -624,6 +625,12 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
         // TCP len/magic and no AES channel (TLS is the security layer).
         private var webSocket: SteamCMWebSocket? = null
 
+        // WSS counterpart of Socket.soTimeout (WebSocket has no socket
+        // timeout): receive deadline applied in readMessage. TCP keeps
+        // using the real socket timeout; both are set/restored together
+        // by steps that need a shorter read deadline (license probe).
+        private var wssReadTimeoutMs: Long = 0
+
         @Volatile private var wssDirectoryCache: List<Pair<String, Int>> = emptyList()
         @Volatile private var wssDirectoryCachedAt = 0L
 
@@ -703,17 +710,20 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
             return (last + wssDirectoryCache).distinct().sortedBy { (host, port) -> hasRecentCMFailure(host, port) }
         }
 
-        // Interleaved TCP/WSS attempt plan (mirrors the transport flip in
-        // SteamAuthManager.recoverCM): TCP first (historical path), then
-        // WSS, then next TCP, ... Losing a whole transport family (e.g.
-        // Steam retiring raw-TCP CMs) still leaves the other one usable.
+        // Interleaved WSS-first attempt plan (mirrors the transport flip
+        // in SteamAuthManager.recoverCM, which also prefers WebSocket):
+        // WSS first, then TCP, alternating. On the healthy path the first
+        // WSS candidate succeeds and raw TCP is never touched; if WSS
+        // discovery/endpoints all fail, TCP candidates remain in the
+        // plan as fallback. Losing a whole transport family (e.g. Steam
+        // retiring raw-TCP CMs) still leaves the other one usable.
         suspend fun cmAttempts(): List<CmAttempt> {
             val tcp = cmCandidates().map { CmAttempt(it.first, it.second, false) }
             val wss = webSocketCMServers().map { CmAttempt(it.first, it.second, true) }
             val plan = mutableListOf<CmAttempt>()
             for (i in 0 until maxOf(tcp.size, wss.size)) {
-                tcp.getOrNull(i)?.let { plan.add(it) }
                 wss.getOrNull(i)?.let { plan.add(it) }
+                tcp.getOrNull(i)?.let { plan.add(it) }
             }
             return plan.distinct()
         }
@@ -762,6 +772,7 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
                 Log.d("SteamCM", "Connected to $host:$port!")
                 onStatus("Connected to Steam")
             }
+            wssReadTimeoutMs = 5000L // mirror the TCP soTimeout set above
             currentEndpoint = host to port
             lastLogonResult = -1
             // Fresh session state for this attempt (previous CM may
@@ -796,6 +807,7 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
             input = null
             output = null
             webSocket = null
+            wssReadTimeoutMs = 0
             currentEndpoint = null
         }
 
@@ -1111,8 +1123,13 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
 
         suspend fun requestLicense(appId: Int): Boolean = suspendCancellableCoroutine { cont ->
             val previousTimeout = socket?.soTimeout ?: 5000
+            val previousWssTimeout = wssReadTimeoutMs
             try {
                 socket?.soTimeout = LICENSE_READ_TIMEOUT_MS
+                // Anonymous logins get no answer to the license request:
+                // over WSS there is no socket timeout, so apply the same
+                // deadline to the WebSocket receive instead of hanging.
+                wssReadTimeoutMs = LICENSE_READ_TIMEOUT_MS.toLong()
                 val body = ByteArrayOutputStream()
                 body.write(Proto.packVarint(2 shl 3 or 0))
                 body.write(Proto.packVarint(appId))
@@ -1213,6 +1230,7 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
                 cont.resumeWithException(e)
             } finally {
                 try { socket?.soTimeout = previousTimeout } catch (_: Exception) { }
+                wssReadTimeoutMs = previousWssTimeout
             }
         }
 
@@ -1537,7 +1555,7 @@ Log.d("SteamCM", "[LOGON] field 7 (client_os_type=-500 AndroidUnknown) tag=${f7[
             // transport security), mirroring SteamAuthManager.readPacket.
             val wsTransport = webSocket
             val payload: ByteArray = if (wsTransport != null) {
-                val wsPayload = wsTransport.receive()
+                val wsPayload = if (wssReadTimeoutMs > 0) wsTransport.receive(wssReadTimeoutMs) else wsTransport.receive()
                 Log.d("SteamCM", "[read] WSS payload=${wsPayload.size} bytes")
                 wsPayload
             } else {

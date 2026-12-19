@@ -608,6 +608,7 @@ static NSData *gzipDecompress(NSData *data) {
     BOOL _heartbeatRunning;
     int64_t _nextJobId;
     uint64_t _readDeadline;
+    int _lastLogonResult;
     NSString *_cmHost;
     int _cmPort;
     NSSet<NSString *> *_excludedEndpoints;
@@ -629,7 +630,7 @@ static NSData *gzipDecompress(NSData *data) {
 @implementation SteamCMClient
 
 - (instancetype)initWithOnStatus:(void(^)(NSString *))os {
-    if (self = [super init]) { _closed = false; _sock = -1; _encrypted = NO; _preferWebSocket = YES; _currentSessionId = 0; _currentSteamId = ANON_STEAM_ID; _onStatus = os; _heartbeatSeconds = 9; _heartbeatRunning = NO; _nextJobId = 1; }
+    if (self = [super init]) { _closed = false; _sock = -1; _encrypted = NO; _preferWebSocket = YES; _currentSessionId = 0; _currentSteamId = ANON_STEAM_ID; _onStatus = os; _heartbeatSeconds = 9; _heartbeatRunning = NO; _nextJobId = 1; _lastLogonResult = -1; }
     return self;
 }
 - (void)dealloc { [self stopHeartbeat]; [self disconnect]; }
@@ -1025,7 +1026,7 @@ static NSData *gzipDecompress(NSData *data) {
         eresult = readInt32LE(body.data(), 0);
     }
     logToFile(@"Encrypt result: %d", eresult);
-    if (eresult != 1) { if (error) *error = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"Handshake failed: eresult=%d",eresult]}]; return NO; }
+    if (eresult != 1) { _lastLogonResult = eresult; if (error) *error = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"Handshake failed: eresult=%d",eresult]}]; return NO; }
     _encrypted = YES; [self status:@"Connecting Steam..."];
     logToFile(@"Encryption established, sending ClientHello...");
 
@@ -1033,6 +1034,7 @@ static NSData *gzipDecompress(NSData *data) {
 }
 
 - (BOOL)anonymousLoginWithError:(NSError **)error {
+    _lastLogonResult = -1;
     if (![self negotiateEncryptionWithError:error]) return NO;
     // Build proto header helper
     auto buildHeader = [&](uint64_t steamId, int sessionId) -> bytes {
@@ -1093,6 +1095,7 @@ static NSData *gzipDecompress(NSData *data) {
                         int fn = (int)(tag>>3), wt = (int)(tag&7);
                         if (fn == 1 && wt == 0) {
                             int lr = (int)SteamProto::readVarint(sp, spp, sl);
+                            _lastLogonResult = lr;
                             if (lr == 1) ok = YES;
                         } else if (fn == 3 && wt == 0) {
                             _heartbeatSeconds = (int)SteamProto::readVarint(sp, spp, sl);
@@ -1116,6 +1119,7 @@ static NSData *gzipDecompress(NSData *data) {
                 int fn = (int)(tag>>3), wt = (int)(tag&7);
                 if (fn == 1 && wt == 0) {
                     int lr = (int)SteamProto::readVarint(body.data(), sp, body.size());
+                    _lastLogonResult = lr;
                     logToFile(@"  Direct logon: eresult=%d sessionId=%d steamId=%llu", lr, _currentSessionId, (unsigned long long)_currentSteamId);
                     if (lr == 1) ok = YES;
                 } else if (fn == 3 && wt == 0) {
@@ -1513,18 +1517,65 @@ static BOOL assembleFileWithRetry(int depotId, NSDictionary *file, NSString *out
         self.activeClient = client;
         if (self.cancelled) { [client disconnect]; throw std::runtime_error("Installation cancelled"); }
 
+        // Anonymous-logon recovery (mirrors SteamService tokenLogin):
+        // one CM answering a transient rejection (20 ServiceUnavailable,
+        // 48 TryAnotherCM, dropped connection...) must not fail the whole
+        // download. Retire that endpoint (excluded + failure-marked for
+        // later runs), flip the transport preference (WSS <-> TCP, WSS
+        // first), and retry on a fresh client with backoff. Anonymous
+        // logon carries no credentials, so rotating endpoints cannot lock
+        // anything; rate-limit (84) is the one code where more CMs cannot
+        // help, so stop there.
         NSError *err = nil;
-        if (onProgress) onProgress(@"Connecting to Steam...", 0);
-        logToFile(@"Connecting to Steam CM...");
-        if (![client connectWithError:&err]) {
-            logToFile(@"Connect failed: %@", err.localizedDescription);
-            dispatch_async(dispatch_get_main_queue(), ^{ finish(err); if (bgTask != UIBackgroundTaskInvalid) { [[UIApplication sharedApplication] endBackgroundTask:bgTask]; bgTask = UIBackgroundTaskInvalid; } });
-            return;
+        BOOL loggedIn = NO;
+        {
+            NSMutableSet<NSString *> *excluded = [NSMutableSet set];
+            BOOL preferWebSocket = YES;
+            const uint64_t loginDeadline = svensteam::milliseconds() + 120000;
+            for (unsigned attempt = 0; attempt < 4 && !loggedIn; ++attempt) {
+                if (self.cancelled) { [client disconnect]; throw std::runtime_error("Installation cancelled"); }
+                client->_excludedEndpoints = excluded;
+                client->_preferWebSocket = preferWebSocket;
+                if (onProgress) onProgress(@"Connecting to Steam...", 0);
+                logToFile(@"Connecting to Steam CM (attempt %u)...", attempt + 1);
+                if (![client connectWithError:&err]) {
+                    logToFile(@"Connect failed (attempt %u): %@", attempt + 1, err.localizedDescription ?: @"unknown error");
+                    preferWebSocket = !preferWebSocket;
+                    if (attempt == 3 || svensteam::milliseconds() >= loginDeadline) break;
+                    if (attempt == 2) CMInvalidateDirectoryCaches();
+                    [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
+                    client = [[SteamCMClient alloc] initWithOnStatus:^(NSString *m) { if (onProgress) onProgress(m, 0); }];
+                    self.activeClient = client;
+                    continue;
+                }
+                NSString *endpoint = [NSString stringWithFormat:@"%@:%d", client->_cmHost, client->_cmPort];
+                [excluded addObject:endpoint];
+                if (onProgress) onProgress(@"Logging in anonymously...", 0);
+                logToFile(@"Logging in anonymously for game %@ (appId=%d) via %@ (attempt %u)", gameDir, appId, endpoint, attempt + 1);
+                loggedIn = [client anonymousLoginWithError:&err];
+                if (loggedIn) {
+                    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+                    [defaults removeObjectForKey:CMFailureKey(client->_cmHost, client->_cmPort)];
+                    [defaults setObject:endpoint forKey:(client->_webSocket ? @"steam_cm_authenticated_wss_endpoint" : @"steam_cm_authenticated_endpoint")];
+                    break;
+                }
+                int result = client->_lastLogonResult;
+                logToFile(@"Anonymous logon failed at %@ eresult=%d; trying another CM", endpoint, result);
+                BOOL nextPreferWebSocket = client->_webSocket == nil;
+                if (client->_cmHost.length)
+                    [NSUserDefaults.standardUserDefaults setDouble:NSDate.date.timeIntervalSince1970 forKey:CMFailureKey(client->_cmHost, client->_cmPort)];
+                [client disconnect];
+                if (result == 84) break; // ER_RATE_LIMIT_EXCEEDED: same client IP on every CM
+                if (attempt == 3 || svensteam::milliseconds() >= loginDeadline) break;
+                if (attempt == 2) CMInvalidateDirectoryCaches();
+                [NSThread sleepForTimeInterval:0.5 * (attempt + 1)];
+                preferWebSocket = nextPreferWebSocket;
+                client = [[SteamCMClient alloc] initWithOnStatus:^(NSString *m) { if (onProgress) onProgress(m, 0); }];
+                self.activeClient = client;
+            }
         }
-
-        if (onProgress) onProgress(@"Logging in anonymously...", 0);
-        logToFile(@"Logging in anonymously for game %@ (appId=%d)", gameDir, appId);
-        if (![client anonymousLoginWithError:&err]) {
+        if (!loggedIn) {
+            if (!err) err = [NSError errorWithDomain:@"SteamCM" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Steam login failed"}];
             logToFile(@"Login failed: %@", err.localizedDescription);
             [client disconnect];
             dispatch_async(dispatch_get_main_queue(), ^{ finish(err); if (bgTask != UIBackgroundTaskInvalid) { [[UIApplication sharedApplication] endBackgroundTask:bgTask]; bgTask = UIBackgroundTaskInvalid; } });
