@@ -22,7 +22,20 @@ class ShockWeapon(unittest.TestCase):
     def test_actual_core_charge_metadata_holster_and_callback_lifetimes(self):
         self.compile_and_run()
 
-    def compile_and_run(self, extra_cases=""):
+    @unittest.skipUnless(shutil.which("clang++"), "clang++ required")
+    def test_owner_holster_gate_matches_build_timebase(self):
+        for prediction in (0, 1):
+            self.compile_and_run(r'''
+            for(float mapTime:{0.0f,100.0f,86400.0f}){
+                CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);
+                globals.time=mapTime;candidate.Holster();
+                assert(owner.m_flNextAttack==UTIL_WeaponTimeBase()+0.5f);
+                assert(owner.m_flNextAttack-(CLIENT_WEAPONS?0.0f:mapTime)==0.5f);
+                globals.time=100;
+            }
+            ''', prediction=prediction)
+
+    def compile_and_run(self, extra_cases="", prediction=0):
         header = (SOURCE / "dlls/cbase.h").read_text()
         start = header.index("class EHANDLE\n")
         handles = header[start:header.index("\n};", start) + 3] + "\n"
@@ -32,6 +45,7 @@ class ShockWeapon(unittest.TestCase):
                           "EHANDLE::operator int ()", "CBaseEntity * EHANDLE::operator -> ()"):
             handles += function(base, signature) + "\n"
         valid = function((SOURCE / "dlls/util.cpp").read_text(), "BOOL UTIL_IsValidEntity(")
+        timebase = function((SOURCE / "dlls/util.cpp").read_text(), "float UTIL_WeaponTimeBase(")
         core = (SOURCE / "dlls/sven_shockrifle.cpp").read_text()
         core += "\n" + (SOURCE / "dlls/sven_shockrifle_attack.cpp").read_text()
         core += "\n" + (SOURCE / "dlls/sven_shockrifle_drop.cpp").read_text()
@@ -43,11 +57,12 @@ class ShockWeapon(unittest.TestCase):
             (folder / "test.cpp").write_text(fixture.replace("ACTUAL_HANDLES", handles)
                                               .replace("ACTUAL_VALID", valid)
                                               .replace("ACTUAL_HEADER", actual_header)
+                                              .replace("ACTUAL_TIMEBASE", timebase)
                                               .replace("ACTUAL_CORE", core)
                                               .replace("ACTUAL_BEAM_CASES", extra_cases))
             subprocess.run(["clang++", "-std=c++14", "-fsanitize=address,undefined",
                             "-fno-sanitize-recover=all", "-Wno-invalid-offsetof",
-                            str(folder / "test.cpp"), "-o", str(folder / "test")], check=True)
+                            f"-DCLIENT_WEAPONS={prediction}", str(folder / "test.cpp"), "-o", str(folder / "test")], check=True)
             subprocess.run([str(folder / "test")], check=True)
 
     @unittest.skipUnless(shutil.which("clang++") and importlib.util.find_spec("unicorn") and

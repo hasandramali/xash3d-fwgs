@@ -1,6 +1,6 @@
 # Sven server rewrite: current progress
 
-Server work resumed at the user's request (2026-12-14), with F133 below.
+Server work resumed at the user's request (2026-12-20), with F136 below.
 The preceding
 client-only regression is documented in
 `../sven-message-version-compatibility.md`: a remote 5.25 server's one-byte
@@ -13,7 +13,7 @@ client linked and all three modified engine units passed syntax checks.
 The user reports no remaining client issue and has resumed server work;
 no new device capture was supplied for independent verification.
 
-Updated: 2026-12-14. Historical per-step build logs have been condensed.
+Updated: 2026-12-20. Historical per-step build logs have been condensed.
 This is a partial server rewrite, not a declaration that P0–P11 are complete.
 Server development resumed with F117 (2026-12-09): local inventory routing
 and single-player skill loading. Later client/engine fixes are documented
@@ -126,7 +126,105 @@ No cooldown, decal budget or remote-server behavior was changed.
 These entries describe tested subsets only. Existing Half-Life classes and
 client prediction code do not establish Sven server feature completeness.
 
-## Latest slice: F133, standalone manual-drop dispatch
+## Latest slice: F136, timer dispatch and owner holster timebase
+
+- Previous goal turn F135 made concrete progress: a paired named-drop policy
+  implementation and executable caller/snapshot evidence. The overall server
+  goal remains active; no stage is declared complete from these subsets.
+- Executed the Linux common snapshot with the actual shockrifle writer,
+  matching Windows field output. Both native timebase helpers return zero;
+  earlier arithmetic probes that replaced them with a clock at 100 were
+  controlled parameter experiments, not proof of absolute native deadlines.
+- Executed both native shock timer overrides and both PostThink timer slices
+  through the actual override. The auxiliary word is a countdown, alongside
+  low-charge decay, with a -0.01 floor and no 1000 sentinel. Its gameplay
+  trigger role is still unknown. Shared attack timers have distinct floors
+  and idle retains its 1000 no-decrement sentinel.
+- Added server-only DecrementPredictionTimers dispatch after common timers.
+  The bounded helper handles cycles/duplicates, callback deletion and list
+  mutation, owner/item/next identity and recursive entry. PostThink validates
+  the owner before continuing after the callback. Existing HL fuser1 default
+  behavior is preserved; shockrifle's full timer migration remains staged.
+- Fixed shockrifle Holster's owner attack gate to use UTIL_WeaponTimeBase,
+  avoiding a map-age-sized lock in CLIENT_WEAPONS builds. Actual local
+  methods pass under both timer builds; native holster now runs without the
+  clock replacement. No shock factory or client prediction behavior changed.
+- The manifest now covers 19 targets and all 19 repeated analyses hit cache.
+  All 232 server regressions pass in 215.524 seconds. ARM64 server and
+  non-VGUI client link; focused sanitizer/native checks and both repository
+  diff checks pass. These are not live/device compatibility results.
+- Next: migrate the staged shockrifle's common/decay timers and snapshot
+  serializer coherently, after verifying the original receiver's auxiliary
+  and beam-state handling. Full factory activation, save/load and live/mobile
+  comparison remain open. No GitLab sync was requested.
+
+## Previous slice: F135, paired manual caller and prediction evidence
+
+- The active goal is completion of the documented server rewrite, not a
+  declaration that the remaining stages are already implemented. GitLab and
+  stable client sources remain untouched.
+- Expanded the bounded manifest to 13 targets. The two original manual-drop
+  callers now execute the actual shockrifle conversion under controlled
+  factory/presentation boundaries. A null conversion result, on success or
+  factory failure, exits before boxing or reserve transfer. Full original
+  engine operation and the local best-weapon-switch adaptation remain open.
+- Found and implemented the native named-drop gate in local DropPlayerItem:
+  mp_dropweapons rejects negative integer modes, permits only minigun at zero,
+  and permits other named weapons at positive modes. Shockrifle and null/empty
+  names bypass this particular gate. Built-in exceptions are native behavior,
+  not mappings for external custom weapons. Existing multiplayer/weaponstay,
+  strip and death paths are unchanged. Callback deletion/reentry is tested.
+- Paired native snapshot writers/readers establish primary/secondary ammo
+  index/reserve outputs; readback changes only primary ammo and one auxiliary
+  word. The Windows common writer also executes with the actual shock writer.
+  It does not populate m_fInSpecialReload from beam state. The auxiliary
+  word's gameplay meaning and complete timer/predictor contract remain unknown;
+  no guessed field or ARM private offset was added and factories stay disabled.
+- All 226 server regressions passed in 205.285 seconds after correcting a
+  process-termination observation race in the tool test. Focused native,
+  sanitizer and integrated drop tests passed; the Android ARM64 server linked
+  in 4.125 seconds. Runtime termination code was not weakened.
+- Next: execute the Linux common snapshot and establish auxiliary/timer
+  semantics against the original receiver before changing snapshot eligibility
+  or enabling the shock-family factories. Full save/load and live comparison
+  remain separate validation requirements.
+
+## Previous slice: F134, cached reverse and standalone shockrifle commit
+
+- Added `scripts/sven_server_reverse.py` and a six-target bounded manifest.
+  One Rizin/rz-ghidra session decompiles the three Windows targets; paired
+  Linux disassembly remains independently available. Binary, tool, runtime
+  language-file and target hashes identify each cached result; changed or
+  corrupted artifacts are rejected. Entire process groups are retired on
+  timeout, output is bounded, and generated pseudocode is never compiled into
+  the game. The existing inventory and native-body tests remain authoritative.
+- The selected Linux decompile still timed out in bounded probes, so this
+  batch deliberately uses the fast Windows decompiler plus LLVM/Unicorn on
+  both references. Six repeated targets hit the cache without reanalysis.
+  This is a workflow optimization, not a measured whole-port speedup.
+- Paired native execution confirms the shared detach helper gates the owner
+  virtual call on handle validity but always tail-calls the weapon finalizer,
+  including a false owner-detach result. The finalizer clears callbacks and
+  schedules removal at time + 0.1. This closes the previously mocked helper
+  boundary; the original manual-command caller remains unverified.
+- Implemented the staged shockrifle `DropStandalone` override: prepare a
+  living child, stop beam state, switch/detach through the local checked API,
+  preserve replacement ID ownership, send primed-off and retire the old weapon
+  after 0.1 seconds. Allocation failure retains the weapon, an explicit safety
+  deviation from native unconditional detach. Uncommitted children are removed
+  on callback invalidation; reused edicts and new-map generations are untouched.
+  Reentry, a reinserted original weapon and repeated drops cannot publish a
+  second child. Strip still uses the separate destruction-oriented Drop.
+- This remains a staged class: no shock-family factory or stable remote-client
+  gameplay is changed. Full prediction, native caller policy, actual engine
+  save/load and live/mobile comparison remain open. No GitLab sync was requested.
+- Next: verify the manual caller's switch/ownership policy and finish the
+  original client/server prediction contract before enabling the factories.
+  All 221 server regressions passed in 197.379 seconds; the final Android
+  ARM64 server build linked in 2.787 seconds. The four reverse-tool tests
+  also passed after the final cache validation guard (0.759 seconds).
+
+## Previous slice: F133, standalone manual-drop dispatch
 
 - Added a server-only DropStandalone result contract before weaponbox
   allocation, ammo inspection and automatic switching in DropPlayerItem.

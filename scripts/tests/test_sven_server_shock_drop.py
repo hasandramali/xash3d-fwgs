@@ -11,10 +11,86 @@ class ShockDrop(unittest.TestCase):
     def test_staged_preparation_does_not_override_strip_deletion(self):
         header = (SOURCE / "dlls/sven_shockrifle.h").read_text()
         self.assertIn("CSvenShockRoach *CreateLivingDrop();", header)
+        self.assertIn("StandaloneDropResult DropStandalone();", header)
         self.assertNotIn("void Drop(", header)
         self.assertIn("sven_shockrifle_drop.cpp", (SOURCE / "dlls/CMakeLists.txt").read_text())
         save = (SOURCE / "dlls/sven_shockrifle.cpp").read_text().split("BOOL CSvenShockRifle::Valid", 1)[0]
         self.assertNotIn("m_iDropState", save)
+
+    @unittest.skipUnless(shutil.which("clang++"), "clang++ required")
+    def test_actual_standalone_commit_rollback_replacement_and_reentry(self):
+        cases = r'''
+        for(bool primed:{false,true}){
+            CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);candidate.m_iBeamState=0;
+            candidate.m_fPrimed=primed;owner.m_rgpPlayerItems[4]=&candidate;owner.pev->weapons=(1u<<28)|(1u<<5);
+            auto before=roaches.size();
+            assert(candidate.DropStandalone()==candidate.DROP_SUCCEEDED);
+            assert(roaches.size()==before+1&&roaches.back()->primed==primed);
+            assert(!(roaches.back()->pev->flags&FL_KILLME));
+            assert(!candidate.Owner()&&!candidate.m_pPlayer&&!candidate.m_pNext&&candidate.m_fDepleted);
+            assert(candidate.m_iDropState==candidate.DROP_FINISHED&&candidate.think==&CBaseEntity::SUB_Remove);
+            assert(std::fabs(candidate.pev->nextthink-100.1f)<0.0001f);
+            assert(owner.pev->weapons==(1u<<5)&&owner.m_rgAmmo[3]==100&&!owner.m_rgpPlayerItems[4]);
+            assert(candidate.DropStandalone()==candidate.DROP_FAILED&&roaches.size()==before+1);
+        }
+        for(int failure=0;failure<2;failure++){
+            CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);candidate.m_iBeamState=0;
+            owner.m_rgpPlayerItems[4]=&candidate;owner.pev->weapons=1u<<28;
+            auto before=roaches.size();failDropAllocate=failure==0;detachSuccess=failure!=1;
+            assert(candidate.DropStandalone()==candidate.DROP_FAILED);failDropAllocate=false;detachSuccess=true;
+            assert(candidate.Owner()==&owner&&!candidate.m_fDepleted&&candidate.m_iDropState==candidate.DROP_IDLE);
+            assert(owner.m_rgpPlayerItems[4]==&candidate&&owner.pev->weapons==(1u<<28));
+            if(roaches.size()>before)assert(roaches.back()->pev->flags&FL_KILLME);
+        }
+        {
+            CSvenShockRifle candidate;CBasePlayer owner;CBasePlayerWeapon replacement;setupBeam(candidate,owner);
+            candidate.m_iBeamState=0;replacement.m_iId=28;replacement.m_pPlayer=&owner;owner.pev->weapons=1u<<28;
+            detachHook=[&](){owner.m_rgpPlayerItems[4]=&replacement;};
+            assert(candidate.DropStandalone()==candidate.DROP_SUCCEEDED);detachHook=nullptr;
+            assert(owner.pev->weapons==(1u<<28)&&owner.m_rgpPlayerItems[4]==&replacement);
+        }
+        {
+            CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);candidate.m_iBeamState=0;
+            detachHook=[&](){owner.m_rgpPlayerItems[4]=&candidate;};
+            assert(candidate.DropStandalone()==candidate.DROP_FAILED);detachHook=nullptr;
+            assert(candidate.Owner()==&owner&&!candidate.m_fDepleted&&candidate.m_iDropState==candidate.DROP_IDLE);
+            assert(roaches.back()->pev->flags&FL_KILLME);
+        }
+        {
+            CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);candidate.m_iBeamState=0;
+            auto before=roaches.size();int beforeFire=fireEvents;
+            switchHook=[&](){assert(candidate.DropStandalone()==candidate.DROP_FAILED);candidate.PrimaryAttack();};
+            assert(candidate.DropStandalone()==candidate.DROP_SUCCEEDED);switchHook=nullptr;
+            assert(roaches.size()==before+1&&fireEvents==beforeFire);
+        }
+        for(int stage=0;stage<3;stage++){
+            auto *candidate=new CSvenShockRifle;CBasePlayer owner;setupBeam(*candidate,owner);candidate->m_iBeamState=0;
+            auto remove=[&](){delete candidate;};
+            if(stage==0)switchHook=remove;if(stage==1)detachHook=remove;if(stage==2)messageHook=remove;
+            assert(candidate->DropStandalone()==CBasePlayerItem::DROP_FAILED);
+            switchHook=detachHook=messageHook=nullptr;
+            assert(roaches.back()->pev->flags&FL_KILLME);
+        }
+        {
+            CSvenShockRifle candidate;auto *owner=new CBasePlayer;setupBeam(candidate,*owner);candidate.m_iBeamState=0;
+            switchHook=[&](){delete owner;};
+            assert(candidate.DropStandalone()==candidate.DROP_FAILED);switchHook=nullptr;
+            assert(roaches.back()->pev->flags&FL_KILLME);
+        }
+        {
+            CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);candidate.m_iBeamState=0;
+            switchHook=[&](){roaches.back()->entry->serialnumber++;};
+            assert(candidate.DropStandalone()==candidate.DROP_FAILED);switchHook=nullptr;
+            assert(!(roaches.back()->pev->flags&FL_KILLME)&&candidate.Owner()==&owner);
+        }
+        {
+            CSvenShockRifle candidate;CBasePlayer owner;setupBeam(candidate,owner);candidate.m_iBeamState=0;
+            switchHook=[&](){candidate.UpdateOnRemove();};
+            assert(candidate.DropStandalone()==candidate.DROP_FAILED);switchHook=nullptr;
+            assert(roaches.back()->pev->flags&FL_KILLME);
+        }
+        '''
+        shock_weapon.ShockWeapon("runTest").compile_and_run(cases)
 
     @unittest.skipUnless(shutil.which("clang++"), "clang++ required")
     def test_actual_preparation_identity_cleanup_reentry_and_cancellation(self):

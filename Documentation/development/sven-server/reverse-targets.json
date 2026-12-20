@@ -1,0 +1,21 @@
+[
+  {"name":"win.shockrifle_drop","binary":"server.dll","start":"0x10243c50","stop":"0x10243e5c","decompile":true},
+  {"name":"win.item_detach","binary":"server.dll","start":"0x102a8b30","stop":"0x102a8b84","decompile":true},
+  {"name":"win.item_remove","binary":"server.dll","start":"0x102a8f40","stop":"0x102a8f80","decompile":true},
+  {"name":"linux.shockrifle_drop","binary":"server.so","start":"0x004df8b4","stop":"0x004dfac6","decompile":false},
+  {"name":"linux.item_detach","binary":"server.so","start":"0x00560184","stop":"0x005601d2","decompile":false},
+  {"name":"linux.item_remove","binary":"server.so","start":"0x0055acc6","stop":"0x0055ad2c","decompile":false},
+  {"name":"win.player_manual_drop","binary":"server.dll","start":"0x10200ca0","stop":"0x10200e37","decompile":true},
+  {"name":"linux.player_manual_drop","binary":"server.so","start":"0x004a41e2","stop":"0x004a43c4","decompile":false},
+  {"name":"linux.player_named_drop_gate","binary":"server.so","start":"0x004a3c2a","stop":"0x004a3ca6","decompile":false},
+  {"name":"win.shockrifle_snapshot","binary":"server.dll","start":"0x10246390","stop":"0x1024641a","decompile":true},
+  {"name":"win.shockrifle_apply_snapshot","binary":"server.dll","start":"0x10246420","stop":"0x1024646c","decompile":true},
+  {"name":"linux.shockrifle_snapshot","binary":"server.so","start":"0x004dc82c","stop":"0x004dc898","decompile":false},
+  {"name":"linux.shockrifle_apply_snapshot","binary":"server.so","start":"0x004dc898","stop":"0x004dc8f6","decompile":false},
+  {"name":"win.shockrifle_timer_hook","binary":"server.dll","start":"0x102435c0","stop":"0x1024360d","decompile":true},
+  {"name":"linux.shockrifle_timer_hook","binary":"server.so","start":"0x004dc7b0","stop":"0x004dc80d","decompile":false},
+  {"name":"win.weapon_timebase","binary":"server.dll","start":"0x1026c880","stop":"0x1026c883","decompile":true},
+  {"name":"linux.weapon_timebase","binary":"server.so","start":"0x00544680","stop":"0x0054468c","decompile":false},
+  {"name":"win.common_weapon_snapshot","binary":"server.dll","start":"0x1012d200","stop":"0x1012d3ae","decompile":true},
+  {"name":"linux.common_weapon_snapshot","binary":"server.so","start":"0x0030a1f0","stop":"0x0030a414","decompile":false}
+]

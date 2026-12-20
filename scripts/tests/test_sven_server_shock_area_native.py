@@ -71,7 +71,6 @@ class ShockAreaNative(unittest.TestCase):
             write(owner_vars + 0x208, owner_edict)
             write(message_global, 99)
             machine.mem_write(now, struct.pack("<f", 100))
-            machine.mem_write(clock, b"\xd9\x05" + struct.pack("<I", now) + b"\xc3")
             for offset, callback in ((0xb8, 0), (0x11c, 16), (0xc0, 32), (0xbc, 48)):
                 write(engine + offset, callbacks + callback)
             for address in [callbacks + offset for offset in range(0, 64, 16)] + [stop_beam, remove_beam, sound, validate]:
@@ -101,10 +100,10 @@ class ShockAreaNative(unittest.TestCase):
                         self.assertEqual(len(removed), 4 if state else 0)
                         self.assertEqual(bytes(machine.mem_read(weapon + handles_offset, 32)), bytes(32))
                         self.assertEqual(struct.unpack("<I", machine.mem_read(weapon + state_offset, 4))[0], 0)
-                        self.assertEqual(scalar(owner + next_attack), 100.5)
-                        self.assertEqual(scalar(weapon + primary), 100.5 if state else 0)
-                        self.assertEqual(scalar(weapon + secondary), 100.5 if state else 0)
-                        self.assertEqual(scalar(weapon + idle), 102 if state else 0)
+                        self.assertEqual(scalar(owner + next_attack), 0.5)
+                        self.assertEqual(scalar(weapon + primary), 0.5 if state else 0)
+                        self.assertEqual(scalar(weapon + secondary), 0.5 if state else 0)
+                        self.assertEqual(scalar(weapon + idle), 2 if state else 0)
                         self.assertEqual(struct.unpack("<I", machine.mem_read(owner_vars + 0xbc, 4))[0], 0)
 
     def test_area_filters_occlusion_damage_and_beam_both_binaries(self):

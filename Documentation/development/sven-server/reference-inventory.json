@@ -3587,7 +3587,7 @@
         {
           "class": "CInfoIntermission",
           "source": "dlls/player.cpp",
-          "line": 5562
+          "line": 5538
         }
       ],
       "status": "not reviewed"
@@ -4473,7 +4473,7 @@
         {
           "class": "CDeadHEV",
           "source": "dlls/player.cpp",
-          "line": 5179
+          "line": 5155
         }
       ],
       "status": "not reviewed"
@@ -5150,7 +5150,7 @@
         {
           "class": "CRevertSaved",
           "source": "dlls/player.cpp",
-          "line": 5465
+          "line": 5441
         }
       ],
       "status": "not reviewed"
@@ -5170,7 +5170,7 @@
         {
           "class": "CStripWeapons",
           "source": "dlls/player.cpp",
-          "line": 5317
+          "line": 5293
         }
       ],
       "status": "not reviewed"
@@ -6801,6 +6801,17 @@
     "operation": "clip += min(maximum_clip - clip, reserve); reserve -= transferred",
     "status": "guarded server-only helper integrated into common reload completion; client arithmetic unchanged"
   },
+  "weapon_timer_contract": {
+    "native_postthink_slices": {"server.dll": ["0x101fac0b", "0x101facdd"],
+                               "server.so": ["0x004aa9dd", "0x004aaa91"]},
+    "native_extra_timer_slots": {"server.dll": "0x2b0", "server.so": "0x2b4"},
+    "common_minimum": {"primary": -1.0, "secondary": -0.001, "tertiary": -0.001, "idle": -0.001},
+    "idle_no_decrement_sentinel": 1000.0,
+    "local_source": "dlls/sven_weapon_timers.cpp",
+    "local_default_hook": "preserve existing HL pev->fuser1 decrement and 1000 sentinel; subclass may override",
+    "local_safety": "bounded unique-item traversal, owner/item/next handle checks, callback reentry guard and PostThink owner revalidation",
+    "status": "paired native PostThink slices execute the actual shockrifle timer override; portable common dispatcher/default hook sanitizer-tested for both timer builds; live gameplay remains unvalidated"
+  },
   "reload_start_contract": {
     "helpers": {
       "server.dll": "0x102aa390",
@@ -6826,10 +6837,45 @@
     "local_core": {
       "source": "dlls/sven_shockrifle.cpp",
       "factory_registered": false,
-      "implemented": ["world spawn/resources/metadata", "exclusive hold flag", "checked owner binding", "charge arithmetic/depletion transition result", "strict single-step low-charge decay", "deploy", "holster/beam cleanup", "remove cleanup", "own save fields", "primed postframe effects", "idle decay/animation", "idempotent depletion explosion/detach", "primary projectile firing and guarded underwater secondary dispatch", "four-trace beam damage/armor/area/consumption core", "secondary startup/continuation, muzzle presentation and underwater discharge integration", "living-drop preparation: typed spawn, view-angle throw, touch/activity and primed state"],
-      "pending": ["shockrifle standalone override/ownership commit integration", "complete prediction contract", "live save/load"],
+      "implemented": ["world spawn/resources/metadata", "exclusive hold flag", "checked owner binding", "charge arithmetic/depletion transition result", "strict single-step low-charge decay", "deploy", "holster/beam cleanup", "remove cleanup", "own save fields", "primed postframe effects", "idle decay/animation", "idempotent depletion explosion/detach", "primary projectile firing and guarded underwater secondary dispatch", "four-trace beam damage/armor/area/consumption core", "secondary startup/continuation, muzzle presentation and underwater discharge integration", "living-drop preparation: typed spawn, view-angle throw, touch/activity and primed state", "standalone manual-drop commit with checked detach, replacement ownership and pending-child rollback"],
+      "pending": ["prediction timing/auxiliary field semantics and local switch policy", "factory activation", "live save/load"],
       "charge_api": "SpendCharges/DecayCharge return a depletion transition; WeaponIdle, empty ItemPostFrame, primary, secondary entry and beam core execute guarded Deplete",
       "recharge_cvar_meaning": "cached 0..20 armor increment used by secondary; not ammo regeneration"
+    },
+    "manual_drop_finalizer": {
+      "detach": {"server.so": "0x00560184", "server.dll": "0x102a8b30"},
+      "remove": {"server.so": "0x0055acc6", "server.dll": "0x102a8f40"},
+      "order": "valid owner handle: call owner virtual +0x94; regardless of owner validity or detach result: tail-call weapon finalizer",
+      "removal_delay": 0.1,
+      "local_policy": "allocate before detach; retain weapon on allocation failure, unlike the native unconditional detach; respect callback invalidation and preserve replacement ID ownership",
+      "status": "paired native helper/finalizer and null-name caller execution; portable standalone commit sanitizer-tested; live lifecycle and local switch adaptation remain open"
+    },
+    "manual_drop_caller": {
+      "entries": {"server.so": "0x004a41e2", "server.dll": "0x10200ca0"},
+      "linux_named_policy": "0x004a3c2a",
+      "conversion_result": "null terminates the caller before dynamic_cast, reserve transfer, repeated detach and weaponbox placement, including factory failure",
+      "named_policy": {"cvar": "mp_dropweapons", "negative_integer": "reject",
+                       "zero_integer": "only weapon_minigun", "positive_integer": "allow",
+                       "unconditional_exception": "weapon_shockrifle",
+                       "comparison": "case-insensitive; null/empty names bypass this gate"},
+      "local_policy": "named gate applied before inventory dispatch with callback owner revalidation; existing multiplayer/weaponstay restrictions retained; strip/death paths unchanged",
+      "status": "paired controlled native callers and portable policy sanitizer-tested; full original-engine manual command and local best-weapon switching remain unvalidated"
+    },
+    "prediction_fields": {
+      "writers": {"server.so": "0x004dc82c", "server.dll": "0x10246390"},
+      "readers": {"server.so": "0x004dc898", "server.dll": "0x10246420"},
+      "output": {"iuser1": "primary ammo index", "iuser2": "primary reserve",
+                 "iuser3": "secondary ammo index", "iuser4": "secondary reserve",
+                 "fuser1": "auxiliary countdown; gameplay trigger role not established"},
+      "input": ["primary ammo index", "primary reserve", "raw auxiliary word"],
+      "secondary_input": "ignored by the per-weapon reader",
+      "native_use_decrement": {"server.so": "0x004dfacc", "server.dll": "0x100d07b0", "returns": true},
+      "common_writer": "both originals include the item without a UseDecrement gate; common snapshot does not copy beam state into m_fInSpecialReload",
+      "native_timebase": {"server.so": "0x00544680", "server.dll": "0x1026c880", "returns": 0.0},
+      "countdown_hook": {"server.so": "0x004dc7b0", "server.dll": "0x102435c0",
+                         "fields": ["auxiliary countdown", "low-charge decay countdown"], "minimum": -0.01},
+      "local_status": "staged UseDecrement remains false; shared extra-timer callback is available; complete shock timer migration and auxiliary gameplay semantics remain open",
+      "status": "paired native per-weapon writer/reader, common snapshots and PostThink-to-timer-hook slices executed; complete predictor and timer migration remain open"
     },
     "idle_contract": {
       "entries": {"server.so": "0x004defac", "server.dll": "0x10245810"},
@@ -7102,7 +7148,7 @@
       "stop_idle_delay": 2.0,
       "message": "SRPrimedOff/ONE owner entity byte, including inactive state and skiplocal=1",
       "cleared_owner_entvars_field": "viewmodel (native 0xbc); UpdateClientData 0x30a4f1..0x30a507 maps its string through ModelIndex to clientdata+0x18",
-      "status": "both native holster/stop/handle-cleanup bodies executed with controlled engine sound/remove/writer boundaries; local weapon holster pending"
+      "status": "both native holster/stop bodies execute the real zero timebase with controlled sound/remove/writer boundaries; local holster uses owner UTIL_WeaponTimeBase, validated in both timer builds; shock factory remains disabled"
     },
     "muzzle_contract": {
       "entries": {

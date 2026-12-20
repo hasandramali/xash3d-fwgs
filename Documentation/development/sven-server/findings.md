@@ -78,6 +78,142 @@ must match GUID/age or debuglink/build identity before use.
 
 ## Current research: F111–F116, shockrifle
 
+### Native countdown dispatch and owner timebase: F136
+
+Linux GetWeaponData `0x0030a1f0` now executes with the actual per-weapon
+writer, producing the same controlled snapshot as Windows `0x1012d200`.
+Both include the item without a UseDecrement gate and do not synthesize beam
+state into m_fInSpecialReload. The complete original engine is not executed.
+
+Native weapon timebase bodies are Windows `0x1026c880–0x1026c883` (fldz/ret)
+and Linux `0x00544680–0x0054468c` (zero through the x87 return convention).
+The holster/StopBeam test now executes these unchanged bodies: owner attack
+delay is 0.5, beam-stop attacks 0.5 and idle 2. Earlier probes replacing this
+helper with a clock at 100 established arithmetic dependencies only, not the
+actual absolute/relative representation. The local staged weapon's common
+timers remain absolute while UseDecrement is false, but its owner gate must
+follow the shared owner countdown in CLIENT_WEAPONS builds. Holster now uses
+the actual local UTIL_WeaponTimeBase and is tested at map times 0/100/86400
+under both build configurations. No save-field/timer migration is inferred.
+
+The original PostThink timer block dispatches a per-weapon callback at Windows
+slot +0x2b0 (`0x101facd7`) / Linux +0x2b4 (`0x004aaa8b`). Shockrifle resolves
+to Windows `0x102435c0–0x1024360d` / Linux `0x004dc7b0–0x004dc80d`. It subtracts
+elapsed from the auxiliary float sent as fuser1 and the low-charge decay
+float, clamping each at -0.01 (Windows double `0x10423520`), including when
+either starts at 1000. The auxiliary gameplay trigger is not yet established;
+being a countdown does not identify it as a beam-state bit or consume timer.
+
+Controlled native slices Windows `0x101fac0b–0x101facdd` / Linux
+`0x004aa9dd–0x004aaa91` execute the common timer arithmetic and actual shock
+callback. They verify the -1 primary floor, -0.001 secondary/tertiary/idle
+floors, idle=1000 sentinel, and the two custom -0.01 floors. Only the six
+expected floats change. These slices do not cover the whole PostThink method.
+
+The local server-only DecrementPredictionTimers method and bounded
+SvenAdvanceWeaponTimers helper provide the missing override boundary. The
+default preserves the old HL pev->fuser1 decrement/sentinel. Native-style
+custom overrides do not implicitly call that default. The helper validates
+handles around virtual boundaries, limits traversal to existing capacity,
+rejects duplicate/cyclic visits and guards same-owner reentry. A deleted
+owner cannot be accessed by the remainder of PostThink after the new call.
+Bad elapsed values are rejected and non-finite local timer values are floored;
+these are local safety policies. Valid earlier updates are not rolled back
+when a later callback invalidates the list. This adds neither a wire field
+nor a full original binary-plugin C++ ABI guarantee. Factory activation and
+shockrifle's countdown/snapshot migration are still pending.
+
+### Paired manual caller and snapshot fields: F135
+
+Pinned original manual callers are Windows `0x10200ca0–0x10200e37` and Linux
+`0x004a41e2–0x004a43c4`. New controlled execution enters each caller with a
+null item name, resolves the weapon through controlled lookup/GetWeaponPtr,
+and executes the actual shockrifle conversion instead of mocking its result.
+For primed/unprimed and successful/failed child allocation, conversion returns
+null and the caller exits before dynamic_cast, reserve arithmetic, repeated
+detach or box placement. The whole controlled reserve array is unchanged.
+The conversion's existing detach boundary is still controlled; F134 executes
+that helper/finalizer separately. This is not a full native-server session.
+
+The named gate is inlined in the Windows caller and separate at Linux
+`0x004a3c2a–0x004a3ca6`. Both use case-insensitive built-in class comparisons.
+Null/empty names and weapon_shockrifle bypass the cvar gate. Other named items
+query mp_dropweapons: a truncated negative integer rejects, zero permits only
+weapon_minigun, and positive permits all. Paired execution covers fractional,
+negative, very large and non-finite inputs, mixed case and external names.
+The portable gate avoids undefined float-to-int conversion, retains existing
+local multiplayer/weaponstay checks, and revalidates the owner after the cvar
+callback. It changes neither RemoveAllItems nor death packing. The deliberate
+early local best-weapon switch is still an adaptation, not proven native policy.
+
+Snapshot writers: Windows `0x10246390–0x1024641a`, Linux
+`0x004dc82c–0x004dc898`. Readers: Windows `0x10246420–0x1024646c`, Linux
+`0x004dc898–0x004dc8f6`. Native weapon slots are Windows +0x298/+0x29c and
+Linux +0x29c/+0x2a0. Output record offsets +0x38/+0x3c contain primary ammo
+index/reserve, +0x40/+0x44 secondary ammo index/reserve, and +0x48 one raw word.
+Tests verify untouched bytes around and inside the 88-byte record, including
+NaN/sign payload preservation for that word. Reader execution only applies
+primary index/reserve and the raw word, not the incoming secondary fields.
+These are record offsets, not permission to copy private object layouts.
+
+Integrated Windows GetWeaponData at `0x1012d200` invokes the actual per-weapon
+writer with an 88-byte record indexed by metadata ID 28. No UseDecrement gate
+is executed, and the zeroed m_fInSpecialReload remains zero even with native
+beam state set. The per-weapon auxiliary word comes from Windows object +0x228
+or Linux +0x234; its gameplay meaning has not been established. Do not equate
+it with charge decay, beam consume time or a beam-state bit. Local absolute
+timers and the existing eligibility gate are unchanged pending a complete
+receiver/timing contract. Linux common snapshot execution remains next work.
+
+Both native shockrifle UseDecrement entries return true (Windows `0x100d07b0`,
+Linux `0x004dfacc`), confirmed by controlled execution through their vtable
+slots +0x280/+0x284. Local false remains an explicit staging restriction, not
+an equivalent native policy. Flipping it without converting timer semantics
+would prematurely expose server absolute deadlines to local prediction.
+
+### Cached analysis and standalone commit: F134
+
+The original hashes at the top of this file are unchanged. The initial bounded
+`reverse-targets.json` manifest selected three Windows/Linux function pairs:
+shockrifle conversion `0x10243c50` / `0x004df8b4`, shared detach helper
+`0x102a8b30` / `0x00560184`, and removal scheduler `0x102a8f40` / `0x0055acc6`.
+The Windows half is decompiled in one Rizin 0.9.1/rz-ghidra 0.9.0 process.
+The Linux half is disassembled and independently executed, not represented as
+successful decompilation after the selected ELF probes timed out. F135 extends
+the manifest with the manual callers, named gate and snapshot writer/readers.
+
+New Unicorn tests execute the detach helpers for valid, absent, stale-serial,
+free and missing-private owner handles. Valid owners receive the item through
+virtual slot +0x94. Both a true and false mocked owner result are followed by
+the weapon's finalizer (Windows +0x1ac, Linux +0x1b0). Finalizer execution
+clears Touch/Use member-pointer storage, installs the removal Think callback,
+sets its removal byte and writes nextthink = now + 0.1. Windows double
+`0x104af570` is 0.1; Linux scheduling independently produces the same result.
+These are controlled boundary tests, not complete original-engine execution.
+
+The portable class now overrides the local server-only DropStandalone hook,
+not the inherited destruction-oriented Drop used by strip. The helper creates
+and validates the child before detaching, keeps the weapon on allocation
+failure, and discards an uncommitted child on participant invalidation. The
+native conversion detaches even if creation fails; retaining the item is an
+intentional local failure policy, not a native-equivalence claim. Local checked
+RemovePlayerItem failure likewise does not publish a child. Callback-driven
+strip/deletion is respected rather than restoring removed inventory.
+
+The committing state blocks attacks and recursive drops. A remaining-item
+scan preserves another ID 28, refuses to retire a reinserted original, and
+does not clear ownership on incomplete/cyclic lists. Reserve ammo is not
+invented, transferred or zeroed by this operation. The old weapon is retired
+with the verified 0.1-second delay; owner references clear after primed-off.
+Manual caller policy, full prediction and live save/load are still open, so
+the shockrifle/roach factories remain disabled.
+
+Cached outputs live under ignored `.cache/sven-server-reverse/`. Keys include
+the pinned binary, explicit bounds, analysis runner, LLVM/Rizin executables and
+plugin/language hashes. Cache hits verify artifact bytes. A tool exit code or
+pseudocode text is never promoted to behavioral proof. The runtime directory
+is an explicit development-tool input, not a dependency of the built game.
+
 ### Manual drop and destruction must remain separate: F133
 
 The F132 native conversion evidence below establishes a world-entity result,

@@ -4,6 +4,127 @@ Historical per-slice run logs have been condensed. Tests and their fixtures
 remain the executable record; the snapshot retains pinned static evidence.
 Passing a build or extracted-method test is not a live compatibility result.
 
+## F136 — shared timer dispatch and real owner timebase
+
+The bounded manifest now covers 19 targets; the final repeat reports 19 cache
+hits and no failed target. Both native snapshot paths execute the actual shock
+writer. The five shock prediction tests pass in 0.325 seconds, covering paired
+writer/readback, native UseDecrement, both common snapshots, both custom timer
+hooks and both PostThink arithmetic slices invoking the actual custom hook.
+The latter checks only the bounded timer block, not all original PostThink.
+
+The paired holster/area group passes two tests in 0.221 seconds after removing
+the clock replacement from holster. The actual portable holster uses the
+actual UTIL_WeaponTimeBase function in CLIENT_WEAPONS=0/1 builds and passes
+map times 0/100/86400 under ASan/UBSan (one test, 14.361 seconds). This catches
+the previous map-time-sized owner attack lock; staged weapon timers still use
+their existing absolute representation pending complete migration.
+
+The new timer group passes two tests in 4.661 seconds under ASan/UBSan and both
+CLIENT_WEAPONS builds: common floors, idle/fuser1 sentinels, a custom override,
+invalid elapsed/timer values, callback deletion at getter/decrement/custom
+boundaries, owner/item/next identity, recursion, mutation, cycles, duplicate
+visits, aliases and bounded capacity. The actual PostThink callsite fragment
+is also executed with owner deletion before the remaining owner-timer write.
+The initial fixture compile lacked GET_PRIVATE; its missing mock macro was
+added rather than changing the production EHANDLE implementation.
+
+Android ARM64 server links with the new source/header contract (47.926 seconds
+initial rebuild; final timer-source rebuild 0.927 seconds). The existing
+non-VGUI ARM64 client profile also links in 16.009 seconds. No warning or
+configure check was disabled. Factory activation, ARMv7/iOS and live gameplay
+remain unvalidated; GitLab and client prediction behavior were not modified.
+Final full run: all 232 server regressions pass in 215.524 seconds using
+`python -m unittest discover -s scripts/tests -p 'test_sven_server_*.py' -v`.
+The regenerated inventory matches the checked-in JSON and both repositories
+pass git diff --check. No complete-shockrifle or whole-server compatibility
+claim follows from these automated checks.
+
+## F135 — manual caller, named-drop policy and snapshot evidence
+
+Run the bounded tool as in F134; the manifest now selects 13 functions.
+New focused groups are `test_sven_server_drop_policy.py` and
+`test_sven_server_shock_prediction_native.py` under scripts/tests. The former
+passes two tests in 0.690 seconds: paired native policy cases and actual
+portable policy under ASan/UBSan. The latter passes two native tests in 0.146
+seconds: paired raw snapshot/readback boundaries and integrated Windows
+GetWeaponData invoking the real shock writer. An initial test metadata offset
+was corrected from +0x2c to the verified +0x30; no game code was changed to
+accommodate the fixture.
+
+After adding paired execution of the actual UseDecrement entries (both
+return true), the two prediction tests pass again in 0.183 seconds. The
+latest inventory and actual ammo-writer foundation group passes all four
+tests in 12.469 seconds. The final repeated reverse batch reports 13 cache
+hits and no failed target; this is tool reuse, not runtime equivalence.
+
+The shock world group passes six tests in 0.857 seconds, including the new
+actual caller-to-conversion paths on both binaries, primed state, allocation
+failure and unchanged reserve arrays. The integrated portable Uzi/drop group
+passes three tests in 8.976 seconds under both timer models, covering policy
+gating, cvar-callback owner deletion and recursive drop alongside prior cases.
+Native engine callbacks remain controlled. Factories, client predictor,
+strip/death logic, timer interpretation and the GitLab copy are unchanged.
+
+The Android ARM64 server links using the existing isolated Waf profile in
+4.125 seconds. No ARMv7, iOS or live gameplay run was performed.
+
+The first broad run executed 226 tests in 199.776 seconds and found one
+tool-test race: after process-group SIGKILL and parent reaping, /proc can
+briefly still show the child's pre-termination state. The test now allows at
+most one second for disappearance or Z/X state, still rejecting a surviving
+descendant. Runtime termination code was not weakened. The four tool tests
+pass after this correction (0.763 seconds); the full suite is rerun below.
+
+Final full run: all 226 server regressions pass in 205.285 seconds using
+`python -m unittest discover -s scripts/tests -p 'test_sven_server_*.py' -v`.
+The regenerated inventory matches the checked-in JSON; both repositories pass
+git diff --check. This closes the automated checks for this slice, not the
+remaining prediction, save/load, factory activation or live compatibility work.
+
+## F134 — cached reverse and standalone shockrifle commit
+
+Run the bounded development analysis with a local matching plugin runtime:
+
+```sh
+python scripts/sven_server_reverse.py --runtime "$SVEN_RZ_GHIDRA_RUNTIME"
+python -m unittest discover -s scripts/tests -p 'test_sven_server_reverse.py' -v
+python -m unittest discover -s scripts/tests -p 'test_sven_server_shock_drop.py' -v
+python -m unittest discover -s scripts/tests -p 'test_sven_server_shock_world_native.py' -v
+```
+
+The runtime contains `core_ghidra.so` and `rz_ghidra_sleigh/`; alternatively
+`--disassembly-only` requires only LLVM. Cache is ignored and can be rebuilt.
+The initial batch produced three Windows pseudocode outputs in one process
+and three independent Linux disassemblies; repeating it reported six cache
+hits. Four tool tests cover hash corruption, malformed/missing cache data,
+explicit bounds/names, bounded output, timeout and descendant termination.
+
+Two new paired native-body tests validate owner-handle gating, finalizer
+dispatch despite owner-detach rejection, callback clearing and the 0.1-second
+removal deadline. The actual portable weapon is compiled under ASan/UBSan.
+The drop group passes four tests, including normal/primed commit, allocation
+and detach rejection, replacement IDs, reinsertion, recursive drop/attack,
+weapon/owner deletion, child serial reuse and UpdateOnRemove cancellation.
+Preparation and independently computed native throw directions remain covered.
+Those focused drop tests passed in 23.177 seconds before the final no-double-
+cleanup guard; the broader run below rechecks the final source.
+
+The Android ARM64 server build uses the existing isolated profile:
+`WAFLOCK=.lock-waf_sven_server python ./waf build -j2` from the SDK directory.
+The first attempt found a missing gamerules declaration in the new translation
+unit; adding the existing gamerules header resolved it. No configure check or
+warning was suppressed. Full native caller, live spawn/drop/strip/save-load,
+ARMv7 and iOS are not validated; neither shock-family factory is enabled.
+
+Final validation: all 221 server regressions passed in 197.379 seconds using
+`python -m unittest discover -s scripts/tests -p 'test_sven_server_*.py' -v`.
+The final ARM64 server build linked in 2.787 seconds. After the last cache
+validation guard, the four tool tests passed again in 0.759 seconds and the
+real six-target repeat reported six cache hits. Regenerated reference inventory
+matches the checked-in JSON semantically. These are server/tool checks, not
+live gameplay or a complete client/platform compatibility certification.
+
 ## F133 — standalone manual-drop dispatch
 
 Run `python -m unittest discover -s scripts/tests -p

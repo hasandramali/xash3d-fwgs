@@ -22,6 +22,26 @@ runtime message IDs.
 
 ## Initial entity counts
 
+F136 adds the server-only extra prediction-timer callback with bounded
+PostThink dispatch, fixes the staged shockrifle owner holster gate and
+executes both native common snapshots/countdown slices. Factory counts and
+wire messages remain unchanged. Four player.cpp registration lines move by
+-36; source positions are not new entity registrations. Complete per-weapon
+timer/prediction migration is still pending.
+
+F135 verifies both manual callers through the actual shockrifle conversion,
+adds the paired native named-drop policy to local DropPlayerItem and records
+the per-weapon prediction writer/reader fields. Metadata and entity counts
+are unchanged; four player.cpp registration source lines shift by 12.
+The Windows common snapshot executes, but auxiliary/timer semantics and Linux
+common snapshot execution remain open. No factory or stable-client change.
+
+F134 connects the staged shockrifle standalone commit and tests the native
+detach/finalize helpers on both binaries. Checked rollback, reentry and
+replacement ownership are local safety policies. The new bounded analysis
+manifest/cache accelerates repeated research without registering factories
+or changing the entity count. Native caller/prediction and live tests remain open.
+
 F133 adds the local server-only standalone manual-drop dispatch contract,
 without a shockrifle override or factory activation. Actual caller tests cover
 fallback, terminal success/failure, reentry and participant invalidation.
@@ -154,7 +174,7 @@ the time-based poison system.
 | weapon_9mmhandgun / weapon_glock, weapon_9mmAR / weapon_mp5 | Half-Life foundation plus selected Sven contracts | Complete reload/secondary/model/event comparison |
 | weapon_uzi / weapon_uziakimbo / ammo_uziclip | Single/dual server implementation and split-drop, F101–F106 | Perk/gold selection, prediction, full native world-drop policy |
 | weapon_minigun | Spin/fire/idle, heavy movement and tertiary subsets, F107–F110 | Native feature stack, prediction and world policy |
-| weapon_shockrifle | Staged class, primary and private beam core, F127–F130 | Secondary entry/state/water integration, living drop, prediction and factory activation |
+| weapon_shockrifle | Staged primary/secondary, beam core and standalone living drop, F127–F134 | Native caller/prediction, live save/load and factory activation |
 | shock_beam | Projectile core, F112–F113 | Full shock-glow backend, save format and live collision comparison |
 | Shockrifle area/muzzle helpers | Implemented, F115–F116 | Weapon hookup; caller owns precache and persistent muzzle handles |
 | crowbar, shotgun, crossbow, rpg, gauss, egon, hornetgun | Half-Life foundations | Full Sven state/animation/damage/effect matrix |

@@ -130,6 +130,7 @@ int attackAnimations=0,emptySounds=0,muzzleStarts=0,spawnResult=0;
 std::vector<std::string> beamSounds;
 bool muzzleSuccess=true;
 bool failCreate=false;
+bool detachSuccess=true;
 std::vector<std::unique_ptr<CBaseEntity>> projectiles;
 std::vector<std::string> combat;
 int baseFrames=0,lowEffects=0;
@@ -172,6 +173,7 @@ struct CBasePlayer:CBaseEntity{
     BOOL RemovePlayerItem(CBasePlayerItem *item,bool holster);
 };
 struct CBasePlayerWeapon:CBaseEntity{
+    enum StandaloneDropResult { DROP_NOT_HANDLED, DROP_FAILED, DROP_SUCCEEDED };
     CBasePlayer *m_pPlayer=nullptr;
     int m_iId=0,m_iClip=0,m_iDefaultAmmo=0,m_iPrimaryAmmoType=3;
     BOOL m_bExclusiveHold=FALSE,m_fInReload=FALSE;
@@ -192,6 +194,7 @@ struct CBasePlayerWeapon:CBaseEntity{
 BOOL CBasePlayer::RemovePlayerItem(CBasePlayerItem *item,bool holster){
     assert(holster);
     combat.push_back("detach");
+    if(!detachSuccess)return FALSE;
     m_pActiveItem=nullptr;m_rgpPlayerItems[4]=nullptr;
     if(detachHook)detachHook();return TRUE;
 }
@@ -212,6 +215,7 @@ struct Globals{
     float time=100;int maxEntities=8192;
     Vector v_forward={1,0,0},v_up={0,0,1},v_right={0,1,0};
 } globals,*gpGlobals=&globals;
+ACTUAL_TIMEBASE
 std::function<void()> dropAllocateHook,dropConstructHook,dropSpawnHook,dropDirectionHook,dropActivityHook;
 std::vector<std::string> dropCalls;
 bool failDropAllocate=false;
@@ -381,7 +385,7 @@ int main(){
     player.m_rgAmmo[3]=0;assert(weapon.Deploy());assert(messages.back()==std::vector<int>({51,7,0}));
     weapon.m_iBeamState=1;int old=muzzleRemovals;weapon.Holster(1);
     assert(weapon.m_iBeamState==0&&muzzleRemovals==old+1);
-    assert(player.m_flNextAttack==100.5f&&player.pev->viewmodel==0);
+    assert(player.m_flNextAttack==UTIL_WeaponTimeBase()+0.5f&&player.pev->viewmodel==0);
     assert(messages.back()==std::vector<int>({52,7}));
     assert(weapon.m_flNextPrimaryAttack==100.5f&&weapon.m_flNextSecondaryAttack==100.5f&&weapon.m_flTimeWeaponIdle==102);
     CSave save;CRestore restore;assert(weapon.Save(save));weapon.m_flArmorRecharge=999;

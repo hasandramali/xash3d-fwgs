@@ -117,6 +117,28 @@ and owner-delivered events. Their presence does not imply native `cl_lw 1`
 prediction. Absolute server timers and UTIL_WeaponTimeBase owner timers
 must not be interchanged.
 
+F135 shockrifle evidence: the paired native per-weapon writers place primary
+ammo index/reserve in iuser1/iuser2, secondary index/reserve in iuser3/iuser4,
+and an unidentified raw auxiliary word in fuser1. Their readers apply only
+primary index/reserve and that word; secondary fields are ignored there.
+The integrated Windows common writer does not copy beam state into
+m_fInSpecialReload, and includes the item without a UseDecrement gate. This
+does not validate the current local prediction eligibility or identify timer
+semantics. No writer change or factory activation follows from field offsets
+alone. See findings.md F135 for exact paired addresses and test boundaries.
+
+F136 refines that boundary: Linux and Windows common snapshot paths now both
+execute with the real weapon writer. The auxiliary word is decremented by
+the native per-weapon PostThink callback with a -0.01 floor, as is low-charge
+decay; its gameplay trigger remains unidentified. Native weapon timebase is
+zero. Common countdown floors are primary=-1 and secondary/tertiary/idle=
+-0.001, with idle=1000 held; the custom shock callback has no such sentinel.
+The local server exposes this extra-timer callback, preserving the legacy HL
+fuser1 default. Local shockrifle is still server-authoritative/absolute and
+ineligible for snapshots until a coherent per-weapon migration is completed.
+Its owner holster gate is now correctly based on UTIL_WeaponTimeBase instead
+of map time; owner and weapon timers must not be conflated.
+
 Failed class Restore propagates failure through DispatchRestore; do not call
 Spawn/Precache on a failed or invalid restored object. Landmark offsets are
 restored on every exit. Successful restoration schedules inventory/HUD refresh

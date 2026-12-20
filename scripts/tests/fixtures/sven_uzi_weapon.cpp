@@ -3,11 +3,13 @@
 #include <climits>
 #include <limits>
 #include <cstring>
+#include <strings.h>
 #include <algorithm>
 #include <functional>
 #include <memory>
 #include <vector>
 #define BOOL int
+#define stricmp strcasecmp
 #define TRUE 1
 #define FALSE 0
 #define MAX_AMMO_SLOTS 32
@@ -185,6 +187,11 @@ public:
 struct cvar_t {float value;};
 cvar_t sk_plr_uzi={12.75f};
 cvar_t weaponstay={0};
+float dropPolicy=1;
+std::function<void()> dropPolicyHook;
+float CVAR_GET_FLOAT(const char *name){
+    assert(!std::strcmp(name,"mp_dropweapons"));if(dropPolicyHook)dropPolicyHook();return dropPolicy;
+}
 const int GR_WEAPON_RESPAWN_YES=1,GR_WEAPON_RESPAWN_NO=0;
 struct Rules {
     int switches=0;bool multiplayer=true,allowSwitch=true;
@@ -256,6 +263,29 @@ void SetupStandalone(StandaloneItem &weapon,CBasePlayer &owner){
 }
 void TestStandaloneDrop(){
     assert(!lastBox);
+    for(float policy:{-1.0f,0.0f,1.0f})for(const char *name:{"weapon_shockrifle","weapon_minigun","standalone_test"}){
+        CBasePlayer owner;StandaloneItem weapon;SetupStandalone(weapon,owner);
+        weapon.pev->classname=name;dropPolicy=policy;
+        char command[64];std::strcpy(command,name);owner.DropPlayerItem(command);
+        bool expected=!std::strcmp(name,"weapon_shockrifle") || policy>=1 ||
+            (policy==0&&!std::strcmp(name,"weapon_minigun"));
+        assert(weapon.calls==int(expected)&&!lastBox&&!owner.m_fWeaponDropInProgress);
+        assert(owner.m_rgpPlayerItems[2]==&weapon&&owner.m_rgAmmo[1]==7);
+    }
+    dropPolicy=1;
+    {
+        auto *owner=new CBasePlayer;StandaloneItem weapon;SetupStandalone(weapon,*owner);
+        char name[]="standalone_test";dropPolicyHook=[&](){delete owner;};
+        owner->DropPlayerItem(name);dropPolicyHook=nullptr;
+        assert(!weapon.calls&&!lastBox);
+    }
+    {
+        CBasePlayer owner;StandaloneItem weapon;SetupStandalone(weapon,owner);
+        char name[]="standalone_test";int queries=0;
+        dropPolicyHook=[&](){queries++;owner.DropPlayerItem(name);};
+        owner.DropPlayerItem(name);dropPolicyHook=nullptr;
+        assert(queries==1&&weapon.calls==1&&!lastBox&&!owner.m_fWeaponDropInProgress);
+    }
     {
         CBasePlayer owner;StandaloneItem weapon;SetupStandalone(weapon,owner);
         weaponstay.value=1;owner.DropPlayerItem(nullptr);weaponstay.value=0;

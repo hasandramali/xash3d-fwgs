@@ -51,6 +51,7 @@ class UziWeapon(unittest.TestCase):
         actual = actual.replace("int skiplocal /* = 0 */", "int skiplocal")
         player = (SOURCE / "dlls/player.cpp").read_text()
         actual += function(player, "static CBasePlayerItem **FindPlayerItemLink(") + "\n"
+        actual += function(player, "static BOOL SvenCanDropNamedWeapon(") + "\n"
         actual += function(player, "void CBasePlayer::DropPlayerItem(") + "\n"
         actual += source[source.index("TYPEDESCRIPTION CSvenUzi::m_SaveData[]"):]
         postframe = function(weapons, "void CBasePlayerWeapon::ItemPostFrame(")

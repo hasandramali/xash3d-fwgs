@@ -13,6 +13,84 @@ import test_sven_server_uzi_native as uzi_native
 class ShockWorldNative(unittest.TestCase):
     machine = uzi_native.UziNative.machine
 
+    def test_detach_owner_gate_always_continues_to_weapon_finalizer(self):
+        import unicorn
+        from unicorn import x86_const
+
+        for binary, entry, owner_offset, finalizer_slot in (
+                ("server.dll", 0x102a8b30, 0x1a4, 0x1ac),
+                ("server.so", 0x560184, 0x1b4, 0x1b0)):
+            windows = binary.endswith("dll")
+            for state in ("valid", "missing", "serial", "free", "private", "detach_rejected"):
+                machine, image = self.machine(binary)
+                weapon, owner, edict, table, owner_table = 0x20001000, 0x20002000, 0x20003000, 0x20004000, 0x20005000
+                callbacks, stack, stop = 0x20006000, 0x2001e000, 0x2001f000
+                calls = []
+
+                def write(address, *values):
+                    machine.mem_write(address, struct.pack("<" + "I" * len(values), *values))
+
+                def boundary(instance, address, length, data):
+                    current = instance.reg_read(x86_const.UC_X86_REG_ESP)
+                    arguments = struct.unpack("<II", instance.mem_read(current + 4, 8))
+                    if address == callbacks:
+                        calls.append("detach")
+                        self.assertEqual(instance.reg_read(x86_const.UC_X86_REG_ECX) if windows else arguments[0], owner)
+                        self.assertEqual(arguments[0] if windows else arguments[1], weapon)
+                        instance.reg_write(x86_const.UC_X86_REG_EAX, 0 if state == "detach_rejected" else 1)
+                        cleanup = 4 if windows else 0
+                    else:
+                        calls.append("finalize")
+                        self.assertEqual(instance.reg_read(x86_const.UC_X86_REG_ECX) if windows else arguments[0], weapon)
+                        instance.reg_write(x86_const.UC_X86_REG_EAX, 173)
+                        cleanup = 0
+                    instance.reg_write(x86_const.UC_X86_REG_EIP, struct.unpack("<I", instance.mem_read(current, 4))[0])
+                    instance.reg_write(x86_const.UC_X86_REG_ESP, current + 4 + cleanup)
+
+                write(weapon, table)
+                write(table + finalizer_slot, callbacks + 16)
+                write(weapon + owner_offset, 0 if state == "missing" else edict, 9)
+                write(edict, int(state == "free"), 8 if state == "serial" else 9)
+                write(edict + 0x7c, 0 if state == "private" else owner)
+                write(owner, owner_table)
+                write(owner_table + 0x94, callbacks)
+                write(stack, stop) if windows else write(stack, stop, weapon)
+                machine.reg_write(x86_const.UC_X86_REG_ECX, weapon)
+                machine.reg_write(x86_const.UC_X86_REG_ESP, stack)
+                for address in (callbacks, callbacks + 16):
+                    machine.hook_add(unicorn.UC_HOOK_CODE, boundary, begin=address, end=address)
+                machine.emu_start(entry, stop, count=500)
+                self.assertEqual(machine.reg_read(x86_const.UC_X86_REG_EIP), stop)
+                self.assertEqual(calls, (["detach"] if state in ("valid", "detach_rejected") else []) + ["finalize"])
+
+    def test_weapon_finalizer_schedules_removal_after_one_tenth_second(self):
+        from unicorn import x86_const
+
+        for binary, entry, globals_pointer, flag, cleared, callback in (
+                ("server.dll", 0x102a8f40, 0x104f9ccc, 0x1b8, (0x44, 0x48), 0x10250ff0),
+                ("server.so", 0x55acc6, 0xb27e60, 0x1c8, (0x44, 0x48, 0x4c, 0x50, 0x54), 0x508956)):
+            machine, image = self.machine(binary)
+            weapon, variables, globals_address, stack, stop = 0x20001000, 0x20002000, 0x20003000, 0x2001e000, 0x2001f000
+
+            def write(address, *values):
+                machine.mem_write(address, struct.pack("<" + "I" * len(values), *values))
+
+            write(weapon + 4, variables)
+            for offset in cleared:
+                write(weapon + offset, 0x11111111)
+            write(globals_pointer, globals_address)
+            machine.mem_write(globals_address, struct.pack("<f", 100))
+            write(stack, stop) if binary.endswith("dll") else write(stack, stop, weapon)
+            machine.reg_write(x86_const.UC_X86_REG_ECX, weapon)
+            machine.reg_write(x86_const.UC_X86_REG_ESP, stack)
+            machine.emu_start(entry, stop, count=200)
+            self.assertEqual(machine.reg_read(x86_const.UC_X86_REG_EIP), stop)
+            self.assertEqual(bytes(machine.mem_read(weapon + flag, 1)), b"\x01")
+            self.assertEqual(struct.unpack("<I", machine.mem_read(weapon + 0x40, 4))[0], callback)
+            for offset in cleared:
+                self.assertEqual(struct.unpack("<I", machine.mem_read(weapon + offset, 4))[0], 0)
+            self.assertAlmostEqual(struct.unpack("<f", machine.mem_read(variables + 0x104, 4))[0], 100.1, places=4)
+
     def throw_directions(self, binary, angles):
         import math
         import unicorn
@@ -135,6 +213,12 @@ class ShockWorldNative(unittest.TestCase):
             self.assertEqual(machine.reg_read(x86_const.UC_X86_REG_EAX), 8)
 
     def test_roach_conversion_spawn_throw_priming_and_failure(self):
+        self.run_roach_conversion(False)
+
+    def test_manual_caller_conversion_returns_without_box_or_reserve_transfer(self):
+        self.run_roach_conversion(True)
+
+    def run_roach_conversion(self, through_caller):
         import unicorn
         from unicorn import x86_const
 
@@ -155,6 +239,8 @@ class ShockWorldNative(unittest.TestCase):
                 0x20001000, 0x20002000, 0x20003000, 0x20004000,
                 0x20005000, 0x20006000, 0x20008000, 0x20009000)
             stack, stop = 0x2001e000, 0x2001f000
+            lookup = 0x10200a20 if windows else 0x4a3ca6
+            getter = callbacks + 80
             calls, payload = [], []
             scenario = {}
 
@@ -165,7 +251,15 @@ class ShockWorldNative(unittest.TestCase):
                 current = instance.reg_read(x86_const.UC_X86_REG_ESP)
                 arguments = struct.unpack("<4I", instance.mem_read(current + 4, 16))
                 cleanup = 0
-                if address == factory:
+                if address in (lookup, getter):
+                    self.assertEqual(instance.reg_read(x86_const.UC_X86_REG_ECX) if windows else arguments[0],
+                                     owner if address == lookup else weapon)
+                    if address == lookup:
+                        self.assertEqual(arguments[0] if windows else arguments[1], 0)
+                        cleanup = 4 if windows else 0
+                    instance.reg_write(x86_const.UC_X86_REG_EAX, weapon)
+                    calls.append("lookup" if address == lookup else "weapon")
+                elif address == factory:
                     self.assertEqual(arguments[0], 0)
                     instance.reg_write(x86_const.UC_X86_REG_EAX, 0 if scenario["fail"] else roach)
                     calls.append("create")
@@ -206,6 +300,10 @@ class ShockWorldNative(unittest.TestCase):
                 instance.reg_write(x86_const.UC_X86_REG_ESP, current + 4 + cleanup)
 
             write(weapon + (0x1a4 if windows else 0x1b4), edict, 9)
+            weapon_table = table + 0x400
+            write(weapon, weapon_table)
+            write(weapon_table + (0x21c if windows else 0x220), getter)
+            write(weapon_table + (0x228 if windows else 0x22c), entry)
             write(edict, 0, 9)
             write(edict + 0x7c, owner)
             write(owner + 4, owner_vars)
@@ -217,7 +315,7 @@ class ShockWorldNative(unittest.TestCase):
             write(message_global, 52)
             for offset, callback in ((0xb8, 16), (0xc0, 32), (0xbc, 48), (0x11c, 64)):
                 write(engine + offset, callbacks + callback)
-            for address in [factory, vector, activity, detach, validate] + [callbacks + offset for offset in range(0, 80, 16)]:
+            for address in [lookup, factory, vector, activity, detach, validate] + [callbacks + offset for offset in range(0, 96, 16)]:
                 machine.hook_add(unicorn.UC_HOOK_CODE, boundary, begin=address, end=address)
             for primed in (False, True):
                 for fail in (False, True):
@@ -227,13 +325,21 @@ class ShockWorldNative(unittest.TestCase):
                     machine.mem_write(variables, bytes(0x300))
                     machine.mem_write(roach + (0x610 if windows else 0x624), b"\x00")
                     machine.mem_write(weapon + (0x230 if windows else 0x23c), bytes([primed]))
-                    write(stack, stop) if windows else write(stack, stop, weapon)
-                    machine.reg_write(x86_const.UC_X86_REG_ECX, weapon)
+                    ammo_base = owner + (0x918 if windows else 0x924)
+                    reserves = struct.pack("<32I", *range(100, 132))
+                    machine.mem_write(ammo_base, reserves)
+                    if through_caller:
+                        write(stack, stop, 0) if windows else write(stack, stop, owner, 0)
+                    else:
+                        write(stack, stop) if windows else write(stack, stop, weapon)
+                    machine.reg_write(x86_const.UC_X86_REG_ECX, owner if through_caller else weapon)
                     machine.reg_write(x86_const.UC_X86_REG_ESP, stack)
-                    machine.emu_start(entry, stop, count=2000)
+                    start = (0x10200ca0 if windows else 0x4a41e2) if through_caller else entry
+                    machine.emu_start(start, stop, count=2000)
                     self.assertEqual(machine.reg_read(x86_const.UC_X86_REG_EIP), stop)
                     expected = ["create"] + ([] if fail else ["spawn", "direction", "activity"] + (["message"] if primed else [])) + ["detach"]
-                    self.assertEqual(calls, expected)
+                    self.assertEqual(calls, (["lookup", "weapon"] if through_caller else []) + expected)
+                    self.assertEqual(bytes(machine.mem_read(ammo_base, len(reserves))), reserves)
                     self.assertEqual(machine.reg_read(x86_const.UC_X86_REG_EAX), 0)
                     self.assertEqual(payload, [7] if primed and not fail else [])
                     self.assertEqual(bytes(machine.mem_read(roach + (0x610 if windows else 0x624), 1)), bytes([primed and not fail]))
