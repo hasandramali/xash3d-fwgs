@@ -170,6 +170,7 @@ qboolean Con_LoadVariableWidthFont( const char *fontname, cl_font_t *font, float
 
 void CL_FreeFont( cl_font_t *font )
 {
+	CL_UnicodeClear();
 	if( !font || !font->valid )
 		return;
 
@@ -248,6 +249,7 @@ int CL_DrawCharacter( float x, float y, int number, const rgba_t color, cl_font_
 int CL_DrawString( float x, float y, const char *s, const rgba_t color, cl_font_t *font, int flags )
 {
 	int draw_len = 0;
+	if( CL_UnicodeText( font, s, x, y, color, flags, true, &draw_len, NULL )) return draw_len;
 
 	if( !font || !font->valid )
 		return 0;
@@ -329,6 +331,7 @@ void CL_DrawCharacterLen( cl_font_t *font, int number, int *width, int *height )
 void CL_DrawStringLen( cl_font_t *font, const char *s, int *width, int *height, int flags )
 {
 	int draw_len = 0;
+	if( CL_UnicodeText( font, s, 0, 0, NULL, flags, false, width, height )) return;
 
 	if( !font || !font->valid )
 		return;

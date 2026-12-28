@@ -1,0 +1,98 @@
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <algorithm>
+
+using byte=unsigned char;
+using qboolean=bool;
+using rgba_t=byte[4];
+#include "platform/unicode.h"
+#define CVAR_DEFINE_AUTO(name, defaultValue, flags, description) struct { float value=1; } name
+#define FCVAR_ARCHIVE 1
+#define FBitSet(value, flags) ((value)&(flags))
+#define Q_strcmp strcmp
+#define Q_strlen strlen
+#define Q_snprintf snprintf
+#define Q_strncpy(destination, source, size) snprintf(destination, size, "%s", source)
+#define Q_max(first, second) std::max(first, second)
+#define Q_rint(value) ((int)std::lround(value))
+#define bound(low, value, high) std::max(low, std::min(value, high))
+#define Mem_Free free
+enum { FONT_DRAW_UTF8=2,FONT_DRAW_FORCECOL=4,FONT_DRAW_NOLF=16,
+       FONT_DRAW_RESETCOLORONLF=32,FONT_DRAW_HUD=1,FONT_DRAW_SAYTEXT=128 };
+enum { PF_RGBA_32,IMAGE_HAS_ALPHA,TF_IMAGE,kRenderTransTexture };
+struct cl_font_t { bool valid=true; int charHeight=20; byte charWidths[256]={}; } font;
+struct rgbdata_t { int width,height,depth,type,flags; size_t size; byte *buffer; };
+static struct { double realtime=1; } host;
+static struct { bool accept_utf8=true; } cls;
+static rgba_t g_color_table[10]={};
+static bool IsColorString(const char *text) { return text[0]=='^' && text[1]>='0' && text[1]<='9'; }
+static int ColorIndex(char value) { return value-'0'; }
+static void Cvar_RegisterVariable(void *) {}
+static int measured,rasterized,uploaded,freed,draws,colors,nextTexture=1;
+static int oversizedWidth;
+static bool unavailable;
+static void CL_SetFontColor(cl_font_t *,const byte *) { ++colors; }
+static void SPR_AdjustSize(float *,float *,float *,float *) {}
+static void SayText_AdjustSize(float *,float *,float *,float *) {}
+struct {
+    struct {
+        void GL_FreeTexture(int texture) { assert(texture>0);++freed; }
+        int GL_LoadTextureFromBuffer(const char *,rgbdata_t *image,int,bool) {
+            assert(image->buffer && image->size==(size_t)image->width*image->height*4);
+            ++uploaded;return nextTexture++;
+        }
+        void GL_SetRenderMode(int) {}
+        void R_DrawStretchPic(float,float,float,float,float,float,float,float,int texture) { assert(texture>0);++draws; }
+    } dllFuncs;
+} ref;
+qboolean Platform_RenderUTF8Text(const char *text,int height,qboolean rasterize,platform_text_t *output) {
+    if(unavailable)return false;
+    int count=0;
+    for(const byte *cursor=(const byte *)text;*cursor;++cursor)if((*cursor&0xc0)!=0x80)++count;
+    output->advance=count*10;
+    output->width=oversizedWidth?oversizedWidth:output->advance+2;
+    output->height=height;
+    if(rasterize) {
+        ++rasterized;
+        output->pixels=(byte *)calloc(output->width*height,4);
+    } else ++measured;
+    return true;
+}
+ACTUAL_UNICODE
+int main() {
+    font.charWidths['0']=10;
+    assert(CL_UnicodeString(u8"öçüğşı İĞŞ Русский العربية é 🚀"));
+    for(const char *invalid:{"\xc0\xaf","\xe0\x80\xaf","\xed\xa0\x80","\xf4\x90\x80\x80","\xe2\x82","\xff","\x80","\xcf\xf0\xe8"})
+        assert(!CL_UnicodeString(invalid));
+    int width=0,height=0;
+    assert(!CL_UnicodeText(&font,"ASCII",0,0,nullptr,FONT_DRAW_UTF8,false,&width,&height));
+    assert(measured==0);
+    assert(CL_UnicodeText(&font,u8"öçüğşı",0,0,nullptr,FONT_DRAW_UTF8,false,&width,&height));
+    assert(width==60 && height==20 && measured==1 && uploaded==0);
+    rgba_t color={255,255,255,255};
+    assert(CL_UnicodeText(&font,u8"öçüğşı",0,0,color,FONT_DRAW_UTF8,true,&width,&height));
+    assert(width==60 && uploaded==1 && draws==1 && rasterized==1);
+    for(int frame=0;frame<100;++frame) {
+        ++host.realtime;assert(CL_UnicodeText(&font,u8"öçüğşı",0,0,color,FONT_DRAW_UTF8,true,&width,&height));
+    }
+    assert(uploaded==1 && rasterized==1);
+    assert(CL_UnicodeText(&font,u8"^1Русский\nالعربية",0,0,color,FONT_DRAW_UTF8,false,&width,&height));
+    assert(width==70 && height==40);
+    cls.accept_utf8=false;assert(!CL_UnicodeText(&font,u8"ş",0,0,color,FONT_DRAW_UTF8,true,&width,&height));cls.accept_utf8=true;
+    con_unicode.value=0;assert(!CL_UnicodeText(&font,u8"ş",0,0,color,FONT_DRAW_UTF8,true,&width,&height));con_unicode.value=1;
+    CL_UnicodeClear();assert(unicodeBytes==0 && freed==uploaded);
+    oversizedWidth=2049;font.charHeight=128;
+    for(int index=0;index<100;++index) {
+        ++host.realtime;std::string value=u8"ş"+std::to_string(index);
+        assert(CL_UnicodeText(&font,value.c_str(),0,0,color,FONT_DRAW_UTF8,true,&width,&height));
+        assert(unicodeBytes<=UNICODE_CACHE_BUDGET);
+    }
+    assert(freed>90);CL_UnicodeClear();assert(unicodeBytes==0 && freed==uploaded);
+    unavailable=true;
+    assert(!CL_UnicodeText(&font,u8"العربية",0,0,color,FONT_DRAW_UTF8,true,&width,&height));
+}

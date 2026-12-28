@@ -426,9 +426,46 @@ static int FS_FindFile_WAD( searchpath_t *search, const char *path, char *fixedn
 	qboolean anywadname = true;
 	string wadname;
 	string shortname;
+	const char *wadseparator;
 
 	// quick reject by filetype
 	if( type == TYP_NONE )
+		return -1;
+
+	wadseparator = Q_stristr( path, ".wad/" );
+	if( !wadseparator )
+		wadseparator = Q_stristr( path, ".wad\\" );
+
+	if( wadseparator )
+	{
+		size_t prefixlen = wadseparator - path + 4;
+		if( prefixlen >= sizeof( wadname ))
+			return -1;
+
+		memcpy( wadname, path, prefixlen );
+		wadname[prefixlen] = '\0';
+		COM_FileBase( wadname, shortname, sizeof( shortname ));
+		COM_FileBase( search->filename, wadname, sizeof( wadname ));
+		if( Q_stricmp( wadname, shortname ))
+			return -1;
+
+		path = wadseparator + 5;
+	}
+
+	if( Q_strlen( path ) < sizeof( shortname ))
+	{
+		Q_strncpy( shortname, path, sizeof( shortname ));
+		COM_StripExtension( shortname );
+		lump = W_FindLump( search->wad, shortname, type );
+		if( lump )
+		{
+			if( fixedname )
+				Q_strncpy( fixedname, lump->name, len );
+			return lump - search->wad->lumps;
+		}
+	}
+
+	if( wadseparator )
 		return -1;
 
 	COM_ExtractFilePath( path, wadname );

@@ -874,6 +874,7 @@ void Con_Init( void )
 	Cvar_RegisterVariable( &con_notifytime );
 	Cvar_RegisterVariable( &con_fontsize );
 	Cvar_RegisterVariable( &con_charset );
+	CL_UnicodeInit();
 	Cvar_RegisterVariable( &con_fontscale );
 	Cvar_RegisterVariable( &con_fontrender );
 	Cvar_RegisterVariable( &con_fontnum );

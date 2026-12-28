@@ -33,6 +33,10 @@ import java.util.Arrays;
 import java.util.List;
 
 public class XashActivity extends SDLActivity {
+    public int[] renderUnicodeText(byte[] text, int height, boolean rasterize) {
+        return su.xash.svencoop.util.UnicodeTextRasterizer.render(text, height, rasterize);
+    }
+
     public boolean prepareVoiceCapture(int sampleRate, int frames) {
         return getBooleanPreference("microphone", true)
                 && checkCallingOrSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

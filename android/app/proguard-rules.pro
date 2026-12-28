@@ -21,6 +21,7 @@
 #-renamesourcefileattribute SourceFile
 
 -keep class su.xash.svencoop.XashActivity {
+    int[] renderUnicodeText(byte[], int, boolean);
     boolean prepareVoiceCapture(int, int);
     void releaseVoiceCapture();
     java.lang.String loadAndroidID();

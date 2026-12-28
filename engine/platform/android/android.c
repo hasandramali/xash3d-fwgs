@@ -22,6 +22,7 @@ GNU General Public License for more details.
 
 #include <android/log.h>
 #include <jni.h>
+#include "platform/unicode.h"
 #if XASH_SDL
 #include <SDL.h>
 #endif // XASH_SDL
@@ -35,6 +36,7 @@ struct jnimethods_s
 	jmethodID getAndroidID;
 	jmethodID saveAndroidID;
 	jmethodID getWindowInsets;
+	jmethodID renderUnicodeText;
 } jni;
 
 void Android_Init( void )
@@ -54,7 +56,52 @@ void Android_Init( void )
 	// JNI call (SIGABRT in ART), so it must be cleared here.
 	if( (*jni.env)->ExceptionCheck( jni.env ))
 		(*jni.env)->ExceptionClear( jni.env );
+	jni.renderUnicodeText = (*jni.env)->GetMethodID( jni.env, jni.actcls, "renderUnicodeText", "([BIZ)[I" );
+	if( (*jni.env)->ExceptionCheck( jni.env ))
+		(*jni.env)->ExceptionClear( jni.env );
 #endif // !XASH_SDL
+}
+
+qboolean Platform_RenderUTF8Text( const char *text, int height, qboolean rasterize, platform_text_t *output )
+{
+	if( !jni.env || !jni.activity || !jni.renderUnicodeText || !text || !output ) return false;
+	size_t length = Q_strlen( text );
+	if( !length || length > UNICODE_TEXT_MAX_BYTES || height < 4 || height > UNICODE_TEXT_MAX_HEIGHT ) return false;
+	JNIEnv *env = jni.env;
+	jbyteArray input = (*env)->NewByteArray( env, length );
+	jintArray result = NULL;
+	qboolean success = false;
+	if( !input || (*env)->ExceptionCheck( env )) goto done;
+	(*env)->SetByteArrayRegion( env, input, 0, length, (const jbyte *)text );
+	if( (*env)->ExceptionCheck( env )) goto done;
+	result = (jintArray)(*env)->CallObjectMethod( env, jni.activity, jni.renderUnicodeText, input, height, rasterize );
+	if( !result || (*env)->ExceptionCheck( env ) || (*env)->GetArrayLength( env, result ) < 3 ) goto done;
+	jint metrics[3];
+	(*env)->GetIntArrayRegion( env, result, 0, 3, metrics );
+	if( (*env)->ExceptionCheck( env ) || metrics[0] < 1 || metrics[0] > 65536 ||
+		metrics[1] < 1 || metrics[1] > UNICODE_TEXT_MAX_HEIGHT || metrics[2] < 0 || metrics[2] > 65536 ) goto done;
+	if( rasterize )
+	{
+		if( metrics[0] > UNICODE_TEXT_MAX_WIDTH || (*env)->GetArrayLength( env, result ) != 3 + metrics[0] * metrics[1] ) goto done;
+		size_t pixels = (size_t)metrics[0] * metrics[1];
+		output->pixels = Mem_Malloc( host.mempool, pixels * 4 );
+		(*env)->GetIntArrayRegion( env, result, 3, pixels, (jint *)output->pixels );
+		if( (*env)->ExceptionCheck( env )) { Mem_Free( output->pixels ); output->pixels = NULL; goto done; }
+		for( size_t index = 0; index < pixels; ++index )
+		{
+			uint32_t argb;
+			memcpy( &argb, output->pixels + index * 4, sizeof( argb ));
+			output->pixels[index * 4] = output->pixels[index * 4 + 1] = output->pixels[index * 4 + 2] = 255;
+			output->pixels[index * 4 + 3] = argb >> 24;
+		}
+	}
+	output->width = metrics[0]; output->height = metrics[1]; output->advance = metrics[2];
+	success = true;
+done:
+	if( (*env)->ExceptionCheck( env )) (*env)->ExceptionClear( env );
+	if( result ) (*env)->DeleteLocalRef( env, result );
+	if( input ) (*env)->DeleteLocalRef( env, input );
+	return success;
 }
 
 qboolean Android_PrepareVoiceCapture( int samplerate, int frames )

@@ -371,6 +371,11 @@ typedef struct
 	qboolean	valid;           // all rectangles are valid
 } cl_font_t;
 
+void CL_UnicodeInit( void );
+void CL_UnicodeClear( void );
+qboolean CL_UnicodeText( cl_font_t *font, const char *text, float x, float y,
+	const rgba_t color, int flags, qboolean draw, int *width, int *height );
+
 typedef struct scissor_state_s
 {
 	int x;
