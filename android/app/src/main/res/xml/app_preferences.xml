@@ -56,10 +56,10 @@
             app:defaultValue="true" />
 
         <SwitchPreferenceCompat
-            app:key="fix_font"
-            app:title="@string/fix_font"
-            app:summary="@string/fix_font_summary"
-            app:defaultValue="true" />
+            app:key="use_device_font"
+            app:title="@string/use_device_font"
+            app:summary="@string/use_device_font_summary"
+            app:defaultValue="false" />
 
         <Preference
             app:key="share_engine_log"

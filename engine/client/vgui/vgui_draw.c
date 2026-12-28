@@ -214,6 +214,13 @@ static qboolean VGUI_UsesScreenCoordinates( void )
 	return cls.state == ca_active && Cvar_VariableInteger( "cl_sven_camera_mouse" );
 }
 
+void VGui_AdjustUnicodeQuad( float *xpos, float *ypos, float *width, float *height )
+{
+	*xpos -= vgui.paint_offset[0];
+	*ypos -= vgui.paint_offset[1];
+	if( !VGUI_UsesScreenCoordinates() ) SPR_AdjustSize( xpos, ypos, width, height );
+}
+
 static void GAME_EXPORT VGUI_DrawQuad( const vpoint_t *ul, const vpoint_t *lr )
 {
 	if( !ul || !lr )

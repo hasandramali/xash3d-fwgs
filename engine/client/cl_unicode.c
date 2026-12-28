@@ -1,11 +1,20 @@
 #include "common.h"
 #include "client.h"
 #include "platform/unicode.h"
+#include "sven_text_api.h"
+#include <stdlib.h>
 
-#define UNICODE_CACHE_ENTRIES 64
+#define UNICODE_CACHE_ENTRIES 256
 #define UNICODE_CACHE_BUDGET ( 4 * 1024 * 1024 )
 
 static CVAR_DEFINE_AUTO( con_unicode, "1", FCVAR_ARCHIVE, "use mobile system fonts for Unicode console and chat text" );
+static CVAR_DEFINE_AUTO( con_devicefont, "0", FCVAR_ARCHIVE, "use mobile system fonts for ASCII text as well" );
+static int deviceFontOverride = -1;
+
+qboolean CL_UseDeviceFont( void )
+{
+	return deviceFontOverride >= 0 ? deviceFontOverride != 0 : con_devicefont.value != 0;
+}
 
 typedef struct unicode_run_s
 {
@@ -23,6 +32,9 @@ static size_t unicodeBytes;
 void CL_UnicodeInit( void )
 {
 	Cvar_RegisterVariable( &con_unicode );
+	Cvar_RegisterVariable( &con_devicefont );
+	const char *setting = getenv( "XASH3D_DEVICE_FONT" );
+	deviceFontOverride = setting ? !Q_strcmp( setting, "1" ) : -1;
 }
 
 static void CL_FreeUnicodeRun( unicode_run_t *run )
@@ -62,7 +74,7 @@ static qboolean CL_UnicodeString( const char *text )
 		if(( following == 2 && codepoint < 0x800 ) || ( following == 3 && codepoint < 0x10000 ) ||
 			codepoint > 0x10ffff || ( codepoint >= 0xd800 && codepoint <= 0xdfff )) return false;
 	}
-	return extended;
+	return extended || CL_UseDeviceFont();
 }
 
 static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw )
@@ -84,7 +96,8 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 		for( int index = 0; index < UNICODE_CACHE_ENTRIES; ++index )
 		{
 			unicode_run_t *candidate = &unicodeRuns[index];
-			if( !run || !candidate->pixelHeight || candidate->used < run->used ) run = candidate;
+			if( !run || !candidate->pixelHeight || ( !candidate->texture && run->texture ) ||
+				(( !!candidate->texture == !!run->texture ) && candidate->used < run->used )) run = candidate;
 			if( !candidate->pixelHeight ) break;
 		}
 		CL_FreeUnicodeRun( run );
@@ -139,11 +152,12 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 	return run;
 }
 
-qboolean CL_UnicodeText( cl_font_t *font, const char *text, float x, float y,
-	const rgba_t color, int flags, qboolean draw, int *width, int *height )
+static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float x, float y,
+	const rgba_t color, int flags, qboolean draw, int *width, int *height, const int *clip )
 {
-	if( !font || !font->valid || font->charHeight <= 0 || !con_unicode.value || !cls.accept_utf8 ||
-		!FBitSet( flags, FONT_DRAW_UTF8 ) || !CL_UnicodeString( text )) return false;
+	qboolean deviceFont = CL_UseDeviceFont();
+	if( !font || !font->valid || font->charHeight <= 0 || ( !con_unicode.value && !deviceFont ) || !cls.accept_utf8 ||
+		( !FBitSet( flags, FONT_DRAW_UTF8 ) && !deviceFont ) || !CL_UnicodeString( text )) return false;
 	int pixelHeight = bound( 4, font->charHeight, UNICODE_TEXT_MAX_HEIGHT );
 	float scale = (float)font->charHeight / pixelHeight;
 	int advance = 0, maximum = 0, lines = 1;
@@ -187,10 +201,21 @@ qboolean CL_UnicodeText( cl_font_t *font, const char *text, float x, float y,
 		if( draw )
 		{
 			float drawX = x + advance, drawY = y, drawWidth = run->image.width * scale, drawHeight = run->image.height * scale;
-			if( FBitSet( flags, FONT_DRAW_HUD )) SPR_AdjustSize( &drawX, &drawY, &drawWidth, &drawHeight );
+			float left = drawX, top = drawY, right = drawX + drawWidth, bottom = drawY + drawHeight;
+			if( clip )
+			{
+				left = Q_max( left, clip[0] ); top = Q_max( top, clip[1] );
+				right = Q_min( right, clip[2] ); bottom = Q_min( bottom, clip[3] );
+			}
+			float s1 = ( left - drawX ) / drawWidth, t1 = ( top - drawY ) / drawHeight;
+			float s2 = ( right - drawX ) / drawWidth, t2 = ( bottom - drawY ) / drawHeight;
+			drawX = left; drawY = top; drawWidth = right - left; drawHeight = bottom - top;
+			if( FBitSet( flags, FONT_DRAW_VGUI )) VGui_AdjustUnicodeQuad( &drawX, &drawY, &drawWidth, &drawHeight );
+			else if( FBitSet( flags, FONT_DRAW_HUD )) SPR_AdjustSize( &drawX, &drawY, &drawWidth, &drawHeight );
 			else if( FBitSet( flags, FONT_DRAW_SAYTEXT )) SayText_AdjustSize( &drawX, &drawY, &drawWidth, &drawHeight );
 			ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
-			ref.dllFuncs.R_DrawStretchPic( drawX, drawY, drawWidth, drawHeight, 0, 0, 1, 1, run->texture );
+			if( drawWidth > 0 && drawHeight > 0 )
+				ref.dllFuncs.R_DrawStretchPic( drawX, drawY, drawWidth, drawHeight, s1, t1, s2, t2, run->texture );
 		}
 		advance += Q_rint( run->image.advance * scale );
 		maximum = Q_max( maximum, advance );
@@ -199,4 +224,57 @@ qboolean CL_UnicodeText( cl_font_t *font, const char *text, float x, float y,
 	if( width ) *width = draw ? advance : maximum;
 	if( height ) *height = lines * font->charHeight;
 	return true;
+}
+
+qboolean CL_UnicodeCharacter( cl_font_t *font, float xpos, float ypos, int number, const rgba_t color, int flags )
+{
+	if( !CL_UseDeviceFont() || !font || !font->valid || font->charHeight <= 0 || number < 33 || number > 126 ) return false;
+	char glyph[2] = { (char)number, 0 };
+	unicode_run_t *run = CL_UnicodeRun( glyph, bound( 4, font->charHeight, UNICODE_TEXT_MAX_HEIGHT ), true );
+	if( !run ) return false;
+	float width = font->charWidths[number], height = font->charHeight;
+	if( FBitSet( flags, FONT_DRAW_HUD )) SPR_AdjustSize( &xpos, &ypos, &width, &height );
+	else if( FBitSet( flags, FONT_DRAW_SAYTEXT )) SayText_AdjustSize( &xpos, &ypos, &width, &height );
+	if( !FBitSet( flags, FONT_DRAW_NOCOLOR )) CL_SetFontColor( font, color );
+	ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
+	ref.dllFuncs.R_DrawStretchPic( xpos, ypos, width, height, 0, 0, 1, 1, run->texture );
+	return true;
+}
+
+qboolean CL_UnicodeText( cl_font_t *font, const char *text, float x, float y,
+	const rgba_t color, int flags, qboolean draw, int *width, int *height )
+{
+	return CL_UnicodeTextClipped( font, text, x, y, color, flags, draw, width, height, NULL );
+}
+
+static int CL_NativeText( const char *text, int xpos, int ypos, int height, const unsigned char *color,
+	const int *clip, int mode, int *width, int *tall )
+{
+	if( height < 4 || height > 128 || mode < SVEN_TEXT_MEASURE || mode > SVEN_TEXT_VGUI ) return false;
+	if( !text ) return false;
+	char line[UNICODE_TEXT_MAX_BYTES + 1];
+	const char *newline = Q_strchr( text, '\n' );
+	if( newline )
+	{
+		if( mode == SVEN_TEXT_VGUI || newline - text > UNICODE_TEXT_MAX_BYTES ) return false;
+		memcpy( line, text, newline - text );
+		line[newline - text] = 0;
+		text = line;
+	}
+	cl_font_t font = { 0 };
+	font.valid = true;
+	font.charHeight = height;
+	font.charWidths['0'] = height / 2;
+	int flags = FONT_DRAW_UTF8 | FONT_DRAW_NOLF;
+	if( mode == SVEN_TEXT_HUD ) flags |= FONT_DRAW_HUD;
+	if( mode == SVEN_TEXT_VGUI ) flags |= FONT_DRAW_VGUI;
+	const byte white[4] = { 255, 255, 255, 255 };
+	return CL_UnicodeTextClipped( &font, text, xpos, ypos, color ? color : white, flags,
+		mode != SVEN_TEXT_MEASURE, width, tall, clip );
+}
+
+void *CL_GetUnicodeAPI( void )
+{
+	static const sven_text_api_t api = { sizeof( api ), 1, CL_NativeText };
+	return (void *)&api;
 }

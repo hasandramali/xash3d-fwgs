@@ -9,18 +9,34 @@ CP1251/CP1252 and indexed a 256-glyph atlas. Characters outside that mapping
 could become question marks even when the network text was intact.
 
 Android and iOS now have a native-font fallback for valid UTF-8 console/chat
-strings containing non-ASCII characters. ASCII-only strings retain the existing
-font. Explicit legacy charset configurations, malformed UTF-8, unavailable
+strings containing non-ASCII characters. ASCII-only strings normally retain the
+existing font. Explicit legacy charset configurations, malformed UTF-8, unavailable
 native rendering, and unsupported platforms retain the previous path.
 
-This changes engine string drawing, not every VGUI label, scoreboard name,
-sprite font, localization file, or third-party menu. Existing byte-length chat
+Scoreboard text images and the client's general HUD string functions now use a
+versioned, optional `SvenText001` engine interface. Older engines retain their
+existing drawing path. Panel clipping, HUD scaling, VGUI paint offsets and
+inverted VGUI alpha are preserved. No public engine/client ABI is enlarged.
+
+This does not replace every VGUI label, sprite font, localization file, or
+third-party menu. In particular, MainUI's independently generated glyph atlases
+remain unchanged without editing that submodule. Existing byte-length chat
 limits are unchanged. A server or plugin that already replaces characters with
 literal `?` cannot be repaired by the receiving client.
 
 ## Rendering and lifetime
 
 - `con_unicode 1` is the default; `0` restores the previous rendering path.
+- Android's old `Fix font` switch is removed; `-fixfont` is always supplied.
+  `Use device font` defaults off and exports `XASH3D_DEVICE_FONT` at launch.
+  When enabled, supported ASCII strings also use the native style. Per-character
+  ASCII HUD draws preserve their existing cell widths. Sprite artwork is not text.
+  The environment setting overrides saved `con_devicefont` values; without that
+  environment variable, `con_devicefont 1` enables the same engine option.
+- iOS exposes the same default-off `Use device font` switch immediately below
+  `Immersive mode` in the launch sheet. Launch saves it in `NSUserDefaults` and
+  explicitly exports `XASH3D_DEVICE_FONT=0/1` before engine startup. Cancel does
+  not save or apply changes.
 - Android uses `TextPaint` and `StaticLayout`, with system font fallback and
   shaping. UTF-8 crosses JNI as a byte array, not JNI modified UTF-8.
 - iOS uses CoreText with the system font and a top-down RGBA alpha mask. Its
@@ -31,15 +47,22 @@ literal `?` cannot be repaired by the receiving client.
 - Glyph availability depends on installed system fonts. Emoji become tinted
   alpha silhouettes rather than color emoji. Universal Unicode glyph coverage
   is not promised.
-- The cache has 64 entries and a conservative 4 MiB texture budget. Measurement
+- The cache has 256 entries and a conservative 4 MiB texture budget. Measurement
   does not upload textures. Raster buffers are released after upload; cached
-  textures are released on eviction or font teardown/reload.
+  textures are released on eviction or font teardown/reload. Measurement-only
+  slots are preferred for reuse so long chat-prefix measurements do not evict
+  already uploaded names and HUD text on every character.
 - Native requests are limited to 1024 UTF-8 bytes, 4096 raster pixels wide, and
   128 pixels high. Strict decoding rejects overlong encodings, surrogates,
   out-of-range values and incomplete sequences.
 - HUD chat wrapping measures complete prefixes and copies only complete UTF-8
   code points. Copy/append capacities and narrow-line progress are checked.
   Grapheme clusters spanning multiple code points can still wrap separately.
+- Input accepts complete UTF-8 code points atomically, including signed-char
+  clipboard bytes. Delete/overstrike remove complete code points, right-arrow
+  movement uses the buffer length rather than its visible width, and clipped
+  input previews do not begin/end inside UTF-8 sequences. At capacity, a whole
+  character is rejected rather than leaving an invalid prefix for the server.
 
 No submodule sources, font assets, server messages, authentication, or outgoing
 chat encodings are changed.
@@ -54,17 +77,36 @@ These are encoding-related clues, not proof of chat glyph coverage or Arabic
 shaping in every original Sven interface. Original-client rendering was not
 live-compared during this change; no universal compatibility claim is made.
 
+The same Windows binary registers `messagemode` at `0x1d40a0d` with handler
+`0x1d40e70` and `messagemode2` at `0x1d40a1c` with handler `0x1d40ec0`.
+Static disassembly of its chat-key handler at `0x1d71640` shows Enter branching
+to `0x1d716e0`; at `0x1d716f8` through `0x1d7171b` it appends the message type,
+` "`, raw chat buffer (`0x8449188`), and the closing quote/newline. There is no
+UTF-8 mode prefix in that submission path. Backspace takes the character-count,
+advance and validation path at `0x1d7168f` through `0x1d716c0`. Function naming
+for those Unicode helpers is inferred from the call flow and the local GoldSrc
+reference, not recovered debug types.
+
+This identifies real local input faults; it does not prove that every report of
+a missing chat echo has that cause. Message delivery still depends on the
+server/plugin accepting and echoing the submitted command. No fabricated local
+chat echo is added: it would make an undelivered message look delivered.
+
 ## Validation
 
 - `test_sven_unicode_chat`: ASan/UBSan tests of actual engine cache code and
-  actual chat copy/wrap/scroll functions. Cases include Turkish, Cyrillic,
+  actual chat editing, submission, copy/wrap/scroll and scoreboard text-image
+  functions. Cases include Turkish, Cyrillic,
   Arabic, combining marks, four-byte characters, malformed input, cache
   pressure, color runs, narrow screens and cleanup.
-- Ten focused Unicode/spore/sprite/message/WAD regression tests pass together.
+- Twelve focused Unicode/spore/sprite/message/WAD regression tests pass together.
 - Changed engine C translation units compile for Android ARMv7 and ARM64,
   including the SDL2 JNI initialization path.
-- The ARM64 client links; chat code also compiles with the VGUI configuration
-  for ARMv7 and ARM64. The Java rasterizer compiles against the Android SDK.
+- The ARM64 non-VGUI client links; changed HUD and scoreboard code also compile
+  with the VGUI configuration for ARMv7 and ARM64. The Java rasterizer compiled
+  against the Android SDK during the initial implementation. A full VGUI CMake
+  rebuild in this follow-up is blocked by the installed Termux `cmake` executable
+  failing to link against its host C++ runtime, not by a diagnosed source error.
 - A standalone `app_process` font probe could not initialize this device's
   framework typefaces. This is not a successful native rendering test. Full
   APK and iOS device/SDK validation remain required.

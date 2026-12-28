@@ -58,8 +58,8 @@
     <string name="stretch_resolution_summary">Scale the selected render resolution to fill the screen</string>
     <string name="keyboard_pans_screen">Keyboard resizes screen</string>
     <string name="keyboard_pans_screen_summary">Pan the game view when the keyboard is shown (keeps the surface size intact)</string>
-    <string name="fix_font">Fix font</string>
-    <string name="fix_font_summary">Fix con_oldfont and con_fontscale behavior</string>
+    <string name="use_device_font">Use device font</string>
+    <string name="use_device_font_summary">Use the device font for supported in-game text. Applied when launching the game.</string>
 
     <!-- Crash reporting -->
     <string name="crash_dialog_title">SvenClient crashed last time</string>

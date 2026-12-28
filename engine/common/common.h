@@ -238,6 +238,9 @@ typedef struct field_e
 	int		cursor;
 	int		scroll;
 	int		widthInChars;
+	byte		utf8Pending[4];
+	int		utf8Length;
+	int		utf8Expected;
 } field_t;
 
 typedef struct host_redirect_s

@@ -3,12 +3,14 @@
 @property (nonatomic) BOOL immersive;
 @property (nonatomic) BOOL microphone;
 @property (nonatomic) BOOL allowEventResources;
-@property (nonatomic, copy) void (^onLaunch)(NSString *, BOOL, BOOL, BOOL);
+@property (nonatomic) BOOL useDeviceFont;
+@property (nonatomic, copy) void (^onLaunch)(NSString *, BOOL, BOOL, BOOL, BOOL);
 @end
 
 @implementation LaunchOptionsViewController {
     UITextField *_argumentsField;
     UISwitch *_immersiveSwitch;
+    UISwitch *_deviceFontSwitch;
     UISwitch *_microphoneSwitch;
     UISwitch *_eventResourcesSwitch;
     UIScrollView *_scroll;
@@ -47,6 +49,19 @@
     [_immersiveSwitch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     [immersiveRow addArrangedSubview:immersiveLabel]; [immersiveRow addArrangedSubview:_immersiveSwitch];
     [stack addArrangedSubview:immersiveRow];
+    UIStackView *deviceFontRow = [[UIStackView alloc] init];
+    deviceFontRow.axis = UILayoutConstraintAxisHorizontal; deviceFontRow.spacing = 16;
+    deviceFontRow.alignment = UIStackViewAlignmentCenter;
+    UILabel *deviceFontLabel = [[UILabel alloc] init];
+    deviceFontLabel.text = @"Use device font";
+    deviceFontLabel.numberOfLines = 0;
+    deviceFontLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    _deviceFontSwitch = [[UISwitch alloc] init]; _deviceFontSwitch.on = self.useDeviceFont;
+    _deviceFontSwitch.accessibilityLabel = deviceFontLabel.text;
+    [_deviceFontSwitch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_deviceFontSwitch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [deviceFontRow addArrangedSubview:deviceFontLabel]; [deviceFontRow addArrangedSubview:_deviceFontSwitch];
+    [stack addArrangedSubview:deviceFontRow];
     UIStackView *microphoneRow = [[UIStackView alloc] init];
     microphoneRow.axis = UILayoutConstraintAxisHorizontal; microphoneRow.spacing = 16;
     microphoneRow.alignment = UIStackViewAlignmentCenter;
@@ -94,6 +109,7 @@
         [stack.widthAnchor constraintEqualToAnchor:_scroll.frameLayoutGuide.widthAnchor constant:-48],
         [_argumentsField.heightAnchor constraintGreaterThanOrEqualToConstant:48],
         [immersiveRow.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [deviceFontRow.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [microphoneRow.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [eventResourcesRow.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [buttons.heightAnchor constraintGreaterThanOrEqualToConstant:44]
@@ -117,8 +133,9 @@
     BOOL immersive = _immersiveSwitch.on;
     BOOL microphone = _microphoneSwitch.on;
     BOOL allowEventResources = _eventResourcesSwitch.on;
-    void (^launch)(NSString *, BOOL, BOOL, BOOL) = self.onLaunch;
+    BOOL useDeviceFont = _deviceFontSwitch.on;
+    void (^launch)(NSString *, BOOL, BOOL, BOOL, BOOL) = self.onLaunch;
     [self.view endEditing:YES];
-    [self dismissViewControllerAnimated:YES completion:^{ if (launch) launch(arguments, immersive, microphone, allowEventResources); }];
+    [self dismissViewControllerAnimated:YES completion:^{ if (launch) launch(arguments, immersive, microphone, allowEventResources, useDeviceFont); }];
 }
 @end

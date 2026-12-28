@@ -211,6 +211,8 @@ int CL_DrawCharacter( float x, float y, int number, const rgba_t color, cl_font_
 
 	if( !number || !font->charWidths[number])
 		return 0;
+	if( CL_UnicodeCharacter( font, x, y, number, color, flags ))
+		return font->charWidths[number];
 
 	int texw, texh;
 	R_GetTextureParms( &texw, &texh, font->hFontTexture );

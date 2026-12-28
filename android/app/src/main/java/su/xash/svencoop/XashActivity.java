@@ -319,6 +319,7 @@ public class XashActivity extends SDLActivity {
         nativeSetenv("XASH3D_MICROPHONE", microphone ? "1" : "0");
         nativeSetenv("XASH3D_ALLOW_EVENT_RESOURCES",
                 getBooleanPreference("allow_event_resources", true) ? "1" : "0");
+        nativeSetenv("XASH3D_DEVICE_FONT", getBooleanPreference("use_device_font", false) ? "1" : "0");
         if (argv == null) argv = "-console -log";
 
         // Background map (renderer kick): keeps the renderer fed from the first
@@ -352,7 +353,7 @@ public class XashActivity extends SDLActivity {
             argv += " -stretch_resolution";
         }
 
-        if (getBooleanPreference("fix_font", false) && !hasArgument(argv, "-fixfont")) {
+        if (!hasArgument(argv, "-fixfont")) {
             argv += " -fixfont";
         }
 

@@ -1182,6 +1182,7 @@ static void Con_ClearField( field_t *edit )
 	memset( edit->buffer, 0, sizeof( edit->buffer ));
 	edit->cursor = 0;
 	edit->scroll = 0;
+	edit->utf8Length = edit->utf8Expected = 0;
 }
 
 /*
@@ -1191,6 +1192,7 @@ Field_Set
 */
 MAYBE_UNUSED static void Field_Set( field_t *f, const char *string )
 {
+	f->utf8Length = f->utf8Expected = 0;
 	f->scroll = 0;
 	f->cursor = Q_strncpy( f->buffer, string, sizeof( f->buffer ));
 }
@@ -1217,7 +1219,7 @@ static void Field_Paste( field_t *edit )
 		}
 		else
 		{
-			Field_CharEvent( edit, cbd[i] );
+			Field_CharEvent( edit, (byte)cbd[i] );
 		}
 	}
 }
@@ -1246,6 +1248,7 @@ Key events are used for non-printable characters, others are gotten from char ev
 */
 static void Field_KeyDownEvent( field_t *edit, int key )
 {
+	edit->utf8Length = edit->utf8Expected = 0;
 	// shift-insert is paste
 	if((( key == K_INS ) || ( key == K_KP_INS )) && Key_IsDown( K_SHIFT ))
 	{
@@ -1258,7 +1261,10 @@ static void Field_KeyDownEvent( field_t *edit, int key )
 	if( key == K_DEL )
 	{
 		if( edit->cursor < len )
-			memmove( edit->buffer + edit->cursor, edit->buffer + edit->cursor + 1, len - edit->cursor );
+		{
+			int next = Con_UtfMoveRight( edit->buffer, edit->cursor, len );
+			memmove( edit->buffer + edit->cursor, edit->buffer + next, len - next + 1 );
+		}
 		return;
 	}
 
@@ -1276,7 +1282,7 @@ static void Field_KeyDownEvent( field_t *edit, int key )
 
 	if( key == K_RIGHTARROW || key == K_DPAD_RIGHT )
 	{
-		if( edit->cursor < len ) edit->cursor = Con_UtfMoveRight( edit->buffer, edit->cursor, edit->widthInChars );
+		if( edit->cursor < len ) edit->cursor = Con_UtfMoveRight( edit->buffer, edit->cursor, len );
 		if( edit->cursor >= edit->scroll + edit->widthInChars && edit->cursor <= len )
 			edit->scroll++;
 		return;
@@ -1313,8 +1319,50 @@ static void Field_KeyDownEvent( field_t *edit, int key )
 Field_CharEvent
 ==================
 */
+static void Field_InsertBytes( field_t *edit, const char *text, int bytes )
+{
+	int len = Q_strlen( edit->buffer );
+	int next = edit->cursor;
+	if( host.key_overstrike && next < len )
+		next = Con_UtfMoveRight( edit->buffer, next, len );
+	if( len - ( next - edit->cursor ) + bytes >= sizeof( edit->buffer )) return;
+	memmove( edit->buffer + edit->cursor + bytes, edit->buffer + next, len - next + 1 );
+	memcpy( edit->buffer + edit->cursor, text, bytes );
+	edit->cursor += bytes;
+	edit->scroll = Q_max( 0, edit->cursor - edit->widthInChars );
+	if( cls.accept_utf8 )
+		while( edit->scroll > 0 && ((byte)edit->buffer[edit->scroll] & 0xc0 ) == 0x80 ) --edit->scroll;
+}
+
 static void Field_CharEvent( field_t *edit, int ch )
 {
+	if( ch < 0 && ch >= -128 ) ch = (byte)ch;
+	if( ch > 255 ) return;
+	if( cls.accept_utf8 && ( ch >= 0x80 || edit->utf8Length ))
+	{
+		if( ch >= 0x80 && ch < 0xc0 && edit->utf8Length )
+			edit->utf8Pending[edit->utf8Length++] = ch;
+		else
+		{
+			edit->utf8Length = edit->utf8Expected = 0;
+			if( ch >= 0xc2 && ch <= 0xdf ) edit->utf8Expected = 2;
+			else if( ch >= 0xe0 && ch <= 0xef ) edit->utf8Expected = 3;
+			else if( ch >= 0xf0 && ch <= 0xf4 ) edit->utf8Expected = 4;
+			else if( ch >= 0x80 ) return;
+			if( edit->utf8Expected ) edit->utf8Pending[edit->utf8Length++] = ch;
+		}
+		if( edit->utf8Length )
+		{
+			if( edit->utf8Length < edit->utf8Expected ) return;
+			const byte *bytes = edit->utf8Pending;
+			qboolean valid = !( ( bytes[0] == 0xe0 && bytes[1] < 0xa0 ) ||
+				( bytes[0] == 0xed && bytes[1] > 0x9f ) || ( bytes[0] == 0xf0 && bytes[1] < 0x90 ) ||
+				( bytes[0] == 0xf4 && bytes[1] > 0x8f ));
+			if( valid ) Field_InsertBytes( edit, (const char *)bytes, edit->utf8Length );
+			edit->utf8Length = edit->utf8Expected = 0;
+			return;
+		}
+	}
 	if( ch == 'v' - 'a' + 1 )
 	{
 		// ctrl-v is paste
@@ -1348,23 +1396,8 @@ static void Field_CharEvent( field_t *edit, int ch )
 	// ignore any other non printable chars
 	if( ch < 32 ) return;
 
-	if( host.key_overstrike )
-	{
-		if ( edit->cursor == MAX_STRING - 1 ) return;
-		edit->buffer[edit->cursor] = ch;
-		edit->cursor++;
-	}
-	else
-	{
-		// insert mode
-		if ( len == MAX_STRING - 1 ) return; // all full
-		memmove( edit->buffer + edit->cursor + 1, edit->buffer + edit->cursor, len + 1 - edit->cursor );
-		edit->buffer[edit->cursor] = ch;
-		edit->cursor++;
-	}
-
-	if( edit->cursor >= edit->widthInChars ) edit->scroll++;
-	if( edit->cursor == len + 1 ) edit->buffer[edit->cursor] = 0;
+	char character = ch;
+	Field_InsertBytes( edit, &character, 1 );
 }
 
 /*
@@ -1376,14 +1409,22 @@ static int Field_DrawInputLine( int x, int y, const field_t *edit, byte alpha, q
 {
 	char str[MAX_SYSPATH];
 	rgba_t colorDefault;
-	const int prestep = bound( 0, edit->scroll, sizeof( edit->buffer ) - 1 );
-	const int drawLen = bound( 0, edit->widthInChars, sizeof( str ));
-	const int cursorCharPos = bound( 0, edit->cursor - prestep, sizeof( str ));
+	int prestep = bound( 0, edit->scroll, sizeof( edit->buffer ) - 1 );
+	const int drawLen = bound( 1, edit->widthInChars, sizeof( str ));
+	if( cls.accept_utf8 )
+		while( prestep > 0 && ((byte)edit->buffer[prestep] & 0xc0 ) == 0x80 ) --prestep;
+	const int cursorCharPos = bound( 0, edit->cursor - prestep, sizeof( str ) - 1 );
 
 	memcpy( colorDefault, g_color_table[ColorIndex( COLOR_DEFAULT )], 3 * sizeof( colorDefault[0] ));
 	colorDefault[3] = alpha;
 
 	Q_strncpy( str, edit->buffer + prestep, drawLen );
+	if( cls.accept_utf8 )
+	{
+		int end = Q_strlen( str );
+		while( end > 0 && ((byte)edit->buffer[prestep + end] & 0xc0 ) == 0x80 ) --end;
+		str[end] = 0;
+	}
 
 	// draw it
 	CL_DrawString( x, y, str, colorDefault, con.curFont, FONT_DRAW_UTF8 );
@@ -1430,6 +1471,7 @@ Con_HistoryToField
 */
 static void Con_HistoryToField( field_t *dst, const history_line_t *src )
 {
+	dst->utf8Length = dst->utf8Expected = 0;
 	Q_strncpy( dst->buffer, src->buffer, sizeof( dst->buffer ));
 	dst->cursor = src->cursor;
 	dst->scroll = src->scroll;

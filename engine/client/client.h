@@ -358,6 +358,7 @@ typedef struct
 #define FONT_DRAW_RESETCOLORONLF BIT( 5 ) // yet another flag to simulate consecutive Con_DrawString calls...
 #define FONT_DRAW_NOCOLOR  BIT( 6 ) // do not set color to draw this character
 #define FONT_DRAW_SAYTEXT  BIT( 7 ) // pass to drawing function to apply hud_saytext_scale
+#define FONT_DRAW_VGUI     BIT( 8 )
 
 typedef struct
 {
@@ -373,6 +374,10 @@ typedef struct
 
 void CL_UnicodeInit( void );
 void CL_UnicodeClear( void );
+void *CL_GetUnicodeAPI( void );
+qboolean CL_UseDeviceFont( void );
+qboolean CL_UnicodeCharacter( cl_font_t *font, float xpos, float ypos, int number, const rgba_t color, int flags );
+void VGui_AdjustUnicodeQuad( float *xpos, float *ypos, float *width, float *height );
 qboolean CL_UnicodeText( cl_font_t *font, const char *text, float x, float y,
 	const rgba_t color, int flags, qboolean draw, int *width, int *height );
 

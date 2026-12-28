@@ -55,6 +55,10 @@ GNU General Public License for more details.
 #include "library.h"
 #include "whereami.h"
 
+#if !XASH_DEDICATED
+extern void *CL_GetUnicodeAPI( void );
+#endif
+
 int error_on_exit = 0;	// arg for exit();
 
 /*
@@ -690,6 +694,10 @@ void *Sys_GetNativeObject( const char *obj )
 {
 	if( COM_StringEmptyOrNULL( obj ))
 		return NULL;
+
+#if !XASH_DEDICATED
+	if( !Q_strcmp( obj, "SvenText001" )) return CL_GetUnicodeAPI();
+#endif
 
 	if( !Q_strcmp( obj, "WindowInsets" ))
 		return host.window_insets;

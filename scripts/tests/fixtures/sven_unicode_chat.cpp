@@ -11,19 +11,22 @@ using byte=unsigned char;
 using qboolean=bool;
 using rgba_t=byte[4];
 #include "platform/unicode.h"
-#define CVAR_DEFINE_AUTO(name, defaultValue, flags, description) struct { float value=1; } name
+#include "../common/sven_text_api.h"
+#define CVAR_DEFINE_AUTO(name, defaultValue, flags, description) struct { float value=(float)atof(defaultValue); } name
 #define FCVAR_ARCHIVE 1
 #define FBitSet(value, flags) ((value)&(flags))
 #define Q_strcmp strcmp
+#define Q_strchr strchr
 #define Q_strlen strlen
 #define Q_snprintf snprintf
 #define Q_strncpy(destination, source, size) snprintf(destination, size, "%s", source)
-#define Q_max(first, second) std::max(first, second)
+#define Q_max(first, second) ((first)>(second)?(first):(second))
+#define Q_min(first, second) ((first)<(second)?(first):(second))
 #define Q_rint(value) ((int)std::lround(value))
 #define bound(low, value, high) std::max(low, std::min(value, high))
 #define Mem_Free free
 enum { FONT_DRAW_UTF8=2,FONT_DRAW_FORCECOL=4,FONT_DRAW_NOLF=16,
-       FONT_DRAW_RESETCOLORONLF=32,FONT_DRAW_HUD=1,FONT_DRAW_SAYTEXT=128 };
+       FONT_DRAW_RESETCOLORONLF=32,FONT_DRAW_HUD=1,FONT_DRAW_SAYTEXT=128,FONT_DRAW_VGUI=256,FONT_DRAW_NOCOLOR=64 };
 enum { PF_RGBA_32,IMAGE_HAS_ALPHA,TF_IMAGE,kRenderTransTexture };
 struct cl_font_t { bool valid=true; int charHeight=20; byte charWidths[256]={}; } font;
 struct rgbdata_t { int width,height,depth,type,flags; size_t size; byte *buffer; };
@@ -36,9 +39,11 @@ static void Cvar_RegisterVariable(void *) {}
 static int measured,rasterized,uploaded,freed,draws,colors,nextTexture=1;
 static int oversizedWidth;
 static bool unavailable;
+static float lastQuad[8];
 static void CL_SetFontColor(cl_font_t *,const byte *) { ++colors; }
 static void SPR_AdjustSize(float *,float *,float *,float *) {}
 static void SayText_AdjustSize(float *,float *,float *,float *) {}
+static void VGui_AdjustUnicodeQuad(float *,float *,float *,float *) {}
 struct {
     struct {
         void GL_FreeTexture(int texture) { assert(texture>0);++freed; }
@@ -47,7 +52,10 @@ struct {
             ++uploaded;return nextTexture++;
         }
         void GL_SetRenderMode(int) {}
-        void R_DrawStretchPic(float,float,float,float,float,float,float,float,int texture) { assert(texture>0);++draws; }
+        void R_DrawStretchPic(float x,float y,float width,float height,float s1,float t1,float s2,float t2,int texture) {
+            assert(texture>0);++draws;
+            float values[]={x,y,width,height,s1,t1,s2,t2};memcpy(lastQuad,values,sizeof(values));
+        }
     } dllFuncs;
 } ref;
 qboolean Platform_RenderUTF8Text(const char *text,int height,qboolean rasterize,platform_text_t *output) {
@@ -93,6 +101,41 @@ int main() {
         assert(unicodeBytes<=UNICODE_CACHE_BUDGET);
     }
     assert(freed>90);CL_UnicodeClear();assert(unicodeBytes==0 && freed==uploaded);
+    oversizedWidth=0;font.charHeight=20;
+    const sven_text_api_t *api=(const sven_text_api_t *)CL_GetUnicodeAPI();
+    assert(api->size==sizeof(*api) && api->version==1);
+    assert(!api->text("Hello",0,0,20,color,nullptr,SVEN_TEXT_MEASURE,&width,&height));
+    con_devicefont.value=1;
+	font.charWidths['A']=12;
+	int colorsBefore=colors;
+	assert(CL_UnicodeCharacter(&font,0,0,'A',nullptr,FONT_DRAW_NOCOLOR));
+	assert(colors==colorsBefore && lastQuad[2]==12 && lastQuad[3]==20);
+	assert(!CL_UnicodeCharacter(&font,0,0,128,color,0));
+    assert(api->text("Hello",0,0,20,color,nullptr,SVEN_TEXT_MEASURE,&width,&height));
+    assert(width==50 && height==20);
+    assert(api->text("A\nB",0,0,20,color,nullptr,SVEN_TEXT_MEASURE,&width,&height));
+    assert(width==10 && height==20);
+    assert(!api->text("A\nB",0,0,20,color,nullptr,SVEN_TEXT_VGUI,&width,&height));
+    int clip[]={10,5,30,15};
+    assert(api->text("Hello",0,0,20,color,clip,SVEN_TEXT_VGUI,&width,&height));
+    assert(lastQuad[0]==10 && lastQuad[1]==5 && lastQuad[2]==20 && lastQuad[3]==10);
+    assert(lastQuad[4]>0 && lastQuad[5]>0 && lastQuad[6]<1 && lastQuad[7]<1);
+    int before=draws;int hidden[]={100,100,200,200};
+    assert(api->text("Hello",0,0,20,color,hidden,SVEN_TEXT_HUD,&width,&height));
+    assert(draws==before);
+    assert(!api->text("Hello",0,0,129,color,nullptr,SVEN_TEXT_HUD,&width,&height));
+    assert(!api->text("Hello",0,0,20,color,nullptr,77,&width,&height));
+    int uploadedBefore=uploaded;
+    for(int index=0;index<300;++index) {
+        std::string prefix="measure "+std::to_string(index);
+        assert(api->text(prefix.c_str(),0,0,20,color,nullptr,SVEN_TEXT_MEASURE,&width,&height));
+    }
+    assert(api->text("Hello",0,0,20,color,nullptr,SVEN_TEXT_HUD,&width,&height));
+    assert(uploadedBefore==uploaded);
+    setenv("XASH3D_DEVICE_FONT","0",1);CL_UnicodeInit();assert(!CL_UseDeviceFont());
+    setenv("XASH3D_DEVICE_FONT","1",1);CL_UnicodeInit();assert(CL_UseDeviceFont());
+    unsetenv("XASH3D_DEVICE_FONT");CL_UnicodeInit();con_devicefont.value=0;
+    CL_UnicodeClear();assert(unicodeBytes==0 && freed==uploaded);
     unavailable=true;
     assert(!CL_UnicodeText(&font,u8"العربية",0,0,color,FONT_DRAW_UTF8,true,&width,&height));
 }
