@@ -47,6 +47,14 @@ literal `?` cannot be repaired by the receiving client.
 - Glyph availability depends on installed system fonts. Emoji become tinted
   alpha silhouettes rather than color emoji. Universal Unicode glyph coverage
   is not promised.
+- Native text has a one-raster-pixel black outline (192/255 opacity). It is
+  baked into the cached RGBA texture once, not drawn as extra per-frame passes.
+  Straight-alpha compositing keeps antialiased foreground coverage, text tint
+  and fading intact. Padding shifts the quad but not its logical advance or
+  baseline; existing panel clipping still applies. Maximum-width runs keep
+  their width limit and clip the outer horizontal padding instead of expanding
+  beyond 4096 pixels. Outlined raster height can reach 130 pixels, while native
+  font requests remain capped at 128; the texture budget is unchanged.
 - The cache has 256 entries and a conservative 4 MiB texture budget. Measurement
   does not upload textures. Raster buffers are released after upload; cached
   textures are released on eviction or font teardown/reload. Measurement-only
@@ -98,7 +106,9 @@ chat echo is added: it would make an undelivered message look delivered.
   actual chat editing, submission, copy/wrap/scroll and scoreboard text-image
   functions. Cases include Turkish, Cyrillic,
   Arabic, combining marks, four-byte characters, malformed input, cache
-  pressure, color runs, narrow screens and cleanup.
+  pressure, color runs, narrow screens and cleanup. Outline tests check opaque
+  and antialiased glyph coverage, black borders against white, unchanged tint,
+  clipping, advance/cell sizing, the maximum-width edge and the same draw count.
 - Twelve focused Unicode/spore/sprite/message/WAD regression tests pass together.
 - Changed engine C translation units compile for Android ARMv7 and ARM64,
   including the SDL2 JNI initialization path.

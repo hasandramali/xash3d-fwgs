@@ -6,6 +6,7 @@
 
 #define UNICODE_CACHE_ENTRIES 256
 #define UNICODE_CACHE_BUDGET ( 4 * 1024 * 1024 )
+#define UNICODE_OUTLINE_ALPHA 192
 
 static CVAR_DEFINE_AUTO( con_unicode, "1", FCVAR_ARCHIVE, "use mobile system fonts for Unicode console and chat text" );
 static CVAR_DEFINE_AUTO( con_devicefont, "0", FCVAR_ARCHIVE, "use mobile system fonts for ASCII text as well" );
@@ -22,6 +23,7 @@ typedef struct unicode_run_s
 	int pixelHeight;
 	platform_text_t image;
 	int texture;
+	int paddingX, paddingY;
 	size_t cost;
 	double used;
 } unicode_run_t;
@@ -77,6 +79,50 @@ static qboolean CL_UnicodeString( const char *text )
 	return extended || CL_UseDeviceFont();
 }
 
+static void CL_OutlineUnicodeImage( platform_text_t *image, int *paddingX, int *paddingY )
+{
+	*paddingX = image->width + 2 <= UNICODE_TEXT_MAX_WIDTH ? 1 : 0;
+	*paddingY = 1;
+	int width = image->width + *paddingX * 2;
+	int height = image->height + *paddingY * 2;
+	byte *outlined = Mem_Calloc( host.mempool, (size_t)width * height * 4 );
+	for( int row = 0; row < image->height; ++row )
+	{
+		for( int column = 0; column < image->width; ++column )
+		{
+			unsigned int alpha = image->pixels[((size_t)row * image->width + column ) * 4 + 3];
+			if( !alpha ) continue;
+			alpha = ( alpha * UNICODE_OUTLINE_ALPHA + 127 ) / 255;
+			for( int offsetY = -1; offsetY <= 1; ++offsetY )
+			{
+				for( int offsetX = -1; offsetX <= 1; ++offsetX )
+				{
+					int targetX = column + *paddingX + offsetX;
+					if( targetX < 0 || targetX >= width ) continue;
+					size_t target = ((size_t)( row + *paddingY + offsetY ) * width + targetX ) * 4 + 3;
+					outlined[target] = Q_max( outlined[target], alpha );
+				}
+			}
+		}
+	}
+	for( int row = 0; row < image->height; ++row )
+	{
+		for( int column = 0; column < image->width; ++column )
+		{
+			unsigned int foreground = image->pixels[((size_t)row * image->width + column ) * 4 + 3];
+			if( !foreground ) continue;
+			byte *pixel = outlined + ((size_t)( row + *paddingY ) * width + column + *paddingX ) * 4;
+			unsigned int alpha = foreground + ( pixel[3] * ( 255 - foreground ) + 127 ) / 255;
+			pixel[0] = pixel[1] = pixel[2] = ( foreground * 255 + alpha / 2 ) / alpha;
+			pixel[3] = alpha;
+		}
+	}
+	Mem_Free( image->pixels );
+	image->pixels = outlined;
+	image->width = width;
+	image->height = height;
+}
+
 static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw )
 {
 	unicode_run_t *run = NULL;
@@ -115,6 +161,7 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 			if( rendered.pixels ) Mem_Free( rendered.pixels );
 			return NULL;
 		}
+		CL_OutlineUnicodeImage( &rendered, &run->paddingX, &run->paddingY );
 		int textureWidth = 1, textureHeight = 1;
 		while( textureWidth < rendered.width ) textureWidth *= 2;
 		while( textureHeight < rendered.height ) textureHeight *= 2;
@@ -135,7 +182,7 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 		image.height = rendered.height;
 		image.depth = 1;
 		image.type = PF_RGBA_32;
-		image.flags = IMAGE_HAS_ALPHA;
+		image.flags = IMAGE_HAS_COLOR | IMAGE_HAS_ALPHA;
 		image.size = (size_t)rendered.width * rendered.height * 4;
 		image.buffer = rendered.pixels;
 		char name[64];
@@ -200,7 +247,8 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 		if( !run ) return false;
 		if( draw )
 		{
-			float drawX = x + advance, drawY = y, drawWidth = run->image.width * scale, drawHeight = run->image.height * scale;
+			float drawX = x + advance - run->paddingX * scale, drawY = y - run->paddingY * scale;
+			float drawWidth = run->image.width * scale, drawHeight = run->image.height * scale;
 			float left = drawX, top = drawY, right = drawX + drawWidth, bottom = drawY + drawHeight;
 			if( clip )
 			{
@@ -233,6 +281,10 @@ qboolean CL_UnicodeCharacter( cl_font_t *font, float xpos, float ypos, int numbe
 	unicode_run_t *run = CL_UnicodeRun( glyph, bound( 4, font->charHeight, UNICODE_TEXT_MAX_HEIGHT ), true );
 	if( !run ) return false;
 	float width = font->charWidths[number], height = font->charHeight;
+	float paddingWidth = run->paddingX * width / ( run->image.width - 2 * run->paddingX );
+	float paddingHeight = run->paddingY * height / ( run->image.height - 2 * run->paddingY );
+	xpos -= paddingWidth; ypos -= paddingHeight;
+	width += 2 * paddingWidth; height += 2 * paddingHeight;
 	if( FBitSet( flags, FONT_DRAW_HUD )) SPR_AdjustSize( &xpos, &ypos, &width, &height );
 	else if( FBitSet( flags, FONT_DRAW_SAYTEXT )) SayText_AdjustSize( &xpos, &ypos, &width, &height );
 	if( !FBitSet( flags, FONT_DRAW_NOCOLOR )) CL_SetFontColor( font, color );

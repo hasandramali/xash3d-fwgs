@@ -25,9 +25,10 @@ using rgba_t=byte[4];
 #define Q_rint(value) ((int)std::lround(value))
 #define bound(low, value, high) std::max(low, std::min(value, high))
 #define Mem_Free free
+#define Mem_Calloc(pool,size) ((byte *)calloc(1,size))
 enum { FONT_DRAW_UTF8=2,FONT_DRAW_FORCECOL=4,FONT_DRAW_NOLF=16,
        FONT_DRAW_RESETCOLORONLF=32,FONT_DRAW_HUD=1,FONT_DRAW_SAYTEXT=128,FONT_DRAW_VGUI=256,FONT_DRAW_NOCOLOR=64 };
-enum { PF_RGBA_32,IMAGE_HAS_ALPHA,TF_IMAGE,kRenderTransTexture };
+enum { PF_RGBA_32,IMAGE_HAS_ALPHA,TF_IMAGE,kRenderTransTexture,IMAGE_HAS_COLOR=4 };
 struct cl_font_t { bool valid=true; int charHeight=20; byte charWidths[256]={}; } font;
 struct rgbdata_t { int width,height,depth,type,flags; size_t size; byte *buffer; };
 static struct { double realtime=1; } host;
@@ -49,6 +50,7 @@ struct {
         void GL_FreeTexture(int texture) { assert(texture>0);++freed; }
         int GL_LoadTextureFromBuffer(const char *,rgbdata_t *image,int,bool) {
             assert(image->buffer && image->size==(size_t)image->width*image->height*4);
+            assert((image->flags&(IMAGE_HAS_COLOR|IMAGE_HAS_ALPHA))==(IMAGE_HAS_COLOR|IMAGE_HAS_ALPHA));
             ++uploaded;return nextTexture++;
         }
         void GL_SetRenderMode(int) {}
@@ -72,7 +74,40 @@ qboolean Platform_RenderUTF8Text(const char *text,int height,qboolean rasterize,
     return true;
 }
 ACTUAL_UNICODE
+static void checkOutline() {
+    platform_text_t image={3,3,11,(byte *)calloc(9,4)};
+    image.pixels[(1*3+1)*4+3]=255;
+    int paddingX,paddingY;
+    CL_OutlineUnicodeImage(&image,&paddingX,&paddingY);
+    assert(image.width==5 && image.height==5 && image.advance==11 && paddingX==1 && paddingY==1);
+    for(int row=0;row<5;++row)for(int column=0;column<5;++column) {
+        const byte *pixel=image.pixels+(row*5+column)*4;
+        if(row==2 && column==2) {
+            assert(pixel[0]==255 && pixel[1]==255 && pixel[2]==255 && pixel[3]==255);
+        } else if(row>=1 && row<=3 && column>=1 && column<=3) {
+            assert(pixel[0]==0 && pixel[1]==0 && pixel[2]==0 && pixel[3]==192);
+            assert(255-pixel[3]==63);
+        } else assert(pixel[3]==0);
+    }
+    free(image.pixels);
+    image={1,1,7,(byte *)calloc(1,4)};image.pixels[3]=128;
+    CL_OutlineUnicodeImage(&image,&paddingX,&paddingY);
+    const byte *center=image.pixels+(1*3+1)*4;
+    assert(center[0]==185 && center[1]==185 && center[2]==185 && center[3]==176);
+    assert(image.pixels[0]==0 && image.pixels[3]==96);
+    double red=(center[0]/255.0)*(center[3]/255.0)*0.5;
+    assert(std::fabs(red-128.0/255.0*0.5)<0.002);
+    free(image.pixels);
+    image={UNICODE_TEXT_MAX_WIDTH,1,4096,(byte *)calloc(UNICODE_TEXT_MAX_WIDTH,4)};
+    image.pixels[(UNICODE_TEXT_MAX_WIDTH-1)*4+3]=255;
+    CL_OutlineUnicodeImage(&image,&paddingX,&paddingY);
+    assert(image.width==UNICODE_TEXT_MAX_WIDTH && image.height==3 && paddingX==0 && paddingY==1);
+    assert(image.pixels[(2*UNICODE_TEXT_MAX_WIDTH-1)*4+3]==255);
+    assert(image.pixels[(2*UNICODE_TEXT_MAX_WIDTH-2)*4+3]==192);
+    free(image.pixels);
+}
 int main() {
+    checkOutline();
     font.charWidths['0']=10;
     assert(CL_UnicodeString(u8"öçüğşı İĞŞ Русский العربية é 🚀"));
     for(const char *invalid:{"\xc0\xaf","\xe0\x80\xaf","\xed\xa0\x80","\xf4\x90\x80\x80","\xe2\x82","\xff","\x80","\xcf\xf0\xe8"})
@@ -85,6 +120,7 @@ int main() {
     rgba_t color={255,255,255,255};
     assert(CL_UnicodeText(&font,u8"öçüğşı",0,0,color,FONT_DRAW_UTF8,true,&width,&height));
     assert(width==60 && uploaded==1 && draws==1 && rasterized==1);
+    assert(lastQuad[0]==-1 && lastQuad[1]==-1 && lastQuad[2]==64 && lastQuad[3]==22);
     for(int frame=0;frame<100;++frame) {
         ++host.realtime;assert(CL_UnicodeText(&font,u8"öçüğşı",0,0,color,FONT_DRAW_UTF8,true,&width,&height));
     }
@@ -109,7 +145,7 @@ int main() {
 	font.charWidths['A']=12;
 	int colorsBefore=colors;
 	assert(CL_UnicodeCharacter(&font,0,0,'A',nullptr,FONT_DRAW_NOCOLOR));
-	assert(colors==colorsBefore && lastQuad[2]==12 && lastQuad[3]==20);
+	assert(colors==colorsBefore && lastQuad[0]==-1 && lastQuad[1]==-1 && lastQuad[2]==14 && lastQuad[3]==22);
 	assert(!CL_UnicodeCharacter(&font,0,0,128,color,0));
     assert(api->text("Hello",0,0,20,color,nullptr,SVEN_TEXT_MEASURE,&width,&height));
     assert(width==50 && height==20);
