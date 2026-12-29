@@ -31,7 +31,7 @@ qboolean Platform_RenderUTF8Text( const char *text, int height, qboolean rasteri
 		output->pixels = Mem_Calloc( host.mempool, bytes );
 		CGColorSpaceRef colors = CGColorSpaceCreateDeviceRGB();
 		CGContextRef context = colors ? CGBitmapContextCreate( output->pixels, output->width,
-			height, 8, output->width * 4, colors, kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast ) : NULL;
+			height, 8, output->width * 4, colors, kCGBitmapByteOrder32Big | (CGBitmapInfo)kCGImageAlphaPremultipliedLast ) : NULL;
 		if( colors ) CGColorSpaceRelease( colors );
 		if( !context ) { Mem_Free( output->pixels ); output->pixels = NULL; CFRelease( line ); return false; }
 		CGContextSetTextMatrix( context, CGAffineTransformIdentity );

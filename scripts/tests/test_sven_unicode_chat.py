@@ -102,6 +102,34 @@ class UnicodeChat(unittest.TestCase):
         self.assertIn('getBooleanPreference("use_device_font", false)', activity)
         self.assertIn('nativeSetenv("XASH3D_DEVICE_FONT"', activity)
 
+    @unittest.skipUnless(shutil.which("clang"), "clang required")
+    def test_ios_bitmap_flags_with_strict_enum_warnings(self):
+        source = (ROOT / "engine/platform/ios/unicode.m").read_text()
+        start = source.index("CGContextRef context =")
+        actual = source[start:source.index(";", start) + 1]
+        fixture = """
+typedef enum CGBitmapInfo { kCGBitmapByteOrder32Big = 4 << 12 } CGBitmapInfo;
+typedef enum CGImageAlphaInfo { kCGImageAlphaPremultipliedLast = 1 } CGImageAlphaInfo;
+typedef void *CGContextRef;
+typedef void *CGColorSpaceRef;
+#define NULL ((void *)0)
+struct image { void *pixels; int width; };
+extern CGContextRef CGBitmapContextCreate(void *, unsigned long, unsigned long,
+    unsigned long, unsigned long, CGColorSpaceRef, CGBitmapInfo);
+void check(struct image *output, int height, CGColorSpaceRef colors) {
+ACTUAL_CONTEXT
+    (void)context;
+}
+""".replace("ACTUAL_CONTEXT", actual)
+        command = ["clang", "-x", "objective-c", "--target=arm64-apple-ios13.0",
+                   "-nostdinc", "-fsyntax-only", "-Werror=enum-enum-conversion", "-"]
+        subprocess.run(command, input=fixture, text=True, check=True)
+        original = fixture.replace("(CGBitmapInfo)kCGImageAlphaPremultipliedLast",
+                                   "kCGImageAlphaPremultipliedLast")
+        regression = subprocess.run(command, input=original, text=True, capture_output=True)
+        self.assertNotEqual(regression.returncode, 0)
+        self.assertIn("enum-enum-conversion", regression.stderr)
+
     def test_ios_device_font_launch_setting(self):
         sheet = (ROOT / "ios/Xash3D-iOS/view/LaunchOptionsViewController.inc").read_text()
         launcher = (ROOT / "ios/Xash3D-iOS/view/FileBrowserViewController.mm").read_text()
