@@ -47,9 +47,11 @@ literal `?` cannot be repaired by the receiving client.
 - Glyph availability depends on installed system fonts. Emoji become tinted
   alpha silhouettes rather than color emoji. Universal Unicode glyph coverage
   is not promised.
-- Native text has a one-raster-pixel black outline (166/255 opacity, reduced
-  by approximately 0.1 from the initial 192/255). It is
-  baked into the cached RGBA texture once, not drawn as extra per-frame passes.
+- Native text has a one-raster-pixel black outline at 194/255 opacity
+  (approximately 0.76). Alpha-blended fonts use the outline baked into their
+  cached RGBA texture. Additive fonts also cache an exterior-only outline mask
+  in a second tile of the same texture and draw that tile with alpha blending
+  before the unchanged additive foreground.
   The outline is exterior-only: foreground pixels retain their original white
   RGB and antialiased alpha instead of mixing black into the glyph edges.
   Padding shifts the quad but not its logical advance or
@@ -59,10 +61,13 @@ literal `?` cannot be repaired by the receiving client.
   font requests remain capped at 128; the texture budget is unchanged.
 - HUD native text follows `hud_fontrender`, including its default additive
   blend. Console/chat text follows its own font render mode; VGUI stays alpha
-  blended. Caller-owned render modes are not overridden. This preserves HUD
+  blended. The additional outline pass restores the font's additive mode and
+  original color before drawing the foreground. This preserves HUD
   messages' RGB-driven fades: zero intensity adds nothing instead of drawing
-  opaque dark letters. In additive mode, the black outline contributes no
-  light and does not darken the background. Color escapes preserve caller alpha.
+  opaque dark letters. Outline opacity follows both caller alpha and the largest
+  RGB component, so faded-out HUD messages do not leave black outlines behind.
+  The mask excludes foreground coverage instead of placing black underneath
+  antialiased letters. Color escapes preserve caller alpha.
   `hud_textmode 2` retains its existing console-font rendering path.
 - Glyph textures are padded to power-of-two storage without resizing their
   pixels; drawing uses cropped UVs. This avoids an additional resampling pass
@@ -73,6 +78,11 @@ literal `?` cannot be repaired by the receiving client.
   textures are released on eviction or font teardown/reload. Measurement-only
   slots are preferred for reuse so long chat-prefix measurements do not evict
   already uploaded names and HUD text on every character.
+- Additive and alpha-blended runs have separate cache keys. Both tiles count
+  against the same 4 MiB budget. Oversized additive runs whose paired tiles
+  would exceed the entire budget retain their foreground without the extra
+  outline pass rather than failing to draw. Tile padding prevents filtering
+  across their shared boundary; no rasterization is repeated per frame.
 - Native requests are limited to 1024 UTF-8 bytes, 4096 raster pixels wide, and
   128 pixels high. Strict decoding rejects overlong encodings, surrogates,
   out-of-range values and incomplete sequences.
@@ -121,7 +131,10 @@ chat echo is added: it would make an undelivered message look delivered.
   Arabic, combining marks, four-byte characters, malformed input, cache
   pressure, color runs, narrow screens and cleanup. Outline tests check opaque
   and antialiased glyph coverage, black borders against white, unchanged tint,
-  clipping, advance/cell sizing, the maximum-width edge and the same draw count.
+  clipping, advance/cell sizing, the maximum-width edge and unchanged draw counts
+  for alpha-blended fonts. Additive cases check the separate black outline pass,
+  transparent mask pixels over glyph coverage, clipped tile UVs, cached reuse,
+  restored render state and no extra pass at zero intensity.
   Tests use the actual font render-mode/color setters and cover RGB fades,
   additive background preservation, caller alpha, color escapes, and exact
   texel copying into padded storage.

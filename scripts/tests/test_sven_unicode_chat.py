@@ -47,8 +47,10 @@ class UnicodeChat(unittest.TestCase):
         actual = (ROOT / "engine/client/cl_unicode.c").read_text()
         actual = "\n".join(line for line in actual.splitlines() if not line.startswith("#include"))
         font = (ROOT / "engine/client/cl_font.c").read_text()
-        font_functions = "\n".join(function(font, signature) for signature in (
-            "static int CL_FontRenderMode(", "void CL_SetFontRendermode(", "void CL_SetFontColor("))
+        font_functions = "static rgba_t fontColor = { 255, 255, 255, 255 };\n" + "\n".join(
+            function(font, signature) for signature in (
+                "static int CL_FontRenderMode(", "void CL_SetFontRendermode(",
+                "void CL_GetFontColor(", "void CL_SetFontColor("))
         fixture = (ROOT / "scripts/tests/fixtures/sven_unicode_chat.cpp").read_text()
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)

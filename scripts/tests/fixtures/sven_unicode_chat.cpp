@@ -48,6 +48,9 @@ static bool unavailable;
 static float lastQuad[8];
 static int currentMode=kRenderTransTexture, lastDrawMode=kRenderTransTexture;
 static rgba_t currentColor={255,255,255,255},lastDrawColor;
+static rgba_t previousDrawColor;
+static float previousQuad[8];
+static int previousDrawMode;
 static int uploadedWidth,uploadedHeight;
 static std::vector<byte> uploadedPixels;
 static void CL_SetFontColor(cl_font_t *,const byte *);
@@ -72,6 +75,9 @@ struct {
         }
         void R_DrawStretchPic(float x,float y,float width,float height,float s1,float t1,float s2,float t2,int texture) {
             assert(texture>0);++draws;
+            previousDrawMode=lastDrawMode;
+            memcpy(previousDrawColor,lastDrawColor,sizeof(lastDrawColor));
+            memcpy(previousQuad,lastQuad,sizeof(lastQuad));
             float values[]={x,y,width,height,s1,t1,s2,t2};memcpy(lastQuad,values,sizeof(values));
             lastDrawMode=currentMode;memcpy(lastDrawColor,currentColor,sizeof(currentColor));
         }
@@ -105,8 +111,8 @@ static void checkOutline() {
         if(row==2 && column==2) {
             assert(pixel[0]==255 && pixel[1]==255 && pixel[2]==255 && pixel[3]==255);
         } else if(row>=1 && row<=3 && column>=1 && column<=3) {
-            assert(pixel[0]==0 && pixel[1]==0 && pixel[2]==0 && pixel[3]==166);
-            assert(255-pixel[3]==89);
+            assert(pixel[0]==0 && pixel[1]==0 && pixel[2]==0 && pixel[3]==194);
+            assert(255-pixel[3]==61);
         } else assert(pixel[3]==0);
     }
     free(image.pixels);
@@ -114,7 +120,7 @@ static void checkOutline() {
     CL_OutlineUnicodeImage(&image,&paddingX,&paddingY);
     const byte *center=image.pixels+(1*3+1)*4;
     assert(center[0]==255 && center[1]==255 && center[2]==255 && center[3]==128);
-    assert(image.pixels[0]==0 && image.pixels[3]==83);
+    assert(image.pixels[0]==0 && image.pixels[3]==97);
     double red=(center[0]/255.0)*(center[3]/255.0)*0.5;
     assert(std::fabs(red-128.0/255.0*0.5)<0.002);
     free(image.pixels);
@@ -131,7 +137,7 @@ static void checkOutline() {
     CL_OutlineUnicodeImage(&image,&paddingX,&paddingY);
     assert(image.width==UNICODE_TEXT_MAX_WIDTH && image.height==3 && paddingX==0 && paddingY==1);
     assert(image.pixels[(2*UNICODE_TEXT_MAX_WIDTH-1)*4+3]==255);
-    assert(image.pixels[(2*UNICODE_TEXT_MAX_WIDTH-2)*4+3]==166);
+    assert(image.pixels[(2*UNICODE_TEXT_MAX_WIDTH-2)*4+3]==194);
     free(image.pixels);
 }
 static std::array<double,3> blendLastDraw(const byte *pixel,const std::array<double,3> &background) {
@@ -145,9 +151,18 @@ static std::array<double,3> blendLastDraw(const byte *pixel,const std::array<dou
 }
 static void checkFontBlending(const sven_text_api_t *api) {
     rgba_t fadedRed={128,0,0,255},clearRed={0,0,0,255},softRed={128,0,0,64};
-    const byte foreground[4]={255,255,255,255},border[4]={0,0,0,166};
+    const byte foreground[4]={255,255,255,255},border[4]={0,0,0,194};
     const std::array<double,3> background={0.2,0.4,0.6};
+    int before=draws;
     assert(api->text("R",0,0,20,fadedRed,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));
+    assert(draws==before+2 && previousDrawMode==kRenderTransTexture);
+    assert(previousDrawColor[0]==0 && previousDrawColor[1]==0 && previousDrawColor[2]==0 && previousDrawColor[3]==128);
+    assert(uploadedWidth==16 && uploadedHeight==64);
+    assert(uploadedPixels[(32*16)*4+3]==194);
+    assert(uploadedPixels[(33*16+1)*4+3]==0 && uploadedPixels[(33*16+2)*4+3]==0);
+    assert(uploadedPixels[(1*16+1)*4]==255 && uploadedPixels[(1*16+1)*4+3]==255);
+    assert(uploadedPixels[(1*16+2)*4]==255 && uploadedPixels[(1*16+2)*4+3]==128);
+    assert(previousQuad[5]==lastQuad[5]+0.5f && previousQuad[7]==lastQuad[7]+0.5f);
     assert(lastDrawMode==kRenderTransAdd && !memcmp(lastDrawColor,fadedRed,sizeof(fadedRed)));
     auto blended=blendLastDraw(foreground,background);
     assert(std::fabs(blended[0]-(background[0]+128.0/255))<0.00001);
@@ -156,7 +171,10 @@ static void checkFontBlending(const sven_text_api_t *api) {
     const std::array<std::array<byte,3>,4> tints={{{255,0,0},{0,255,0},{0,0,255},{255,192,64}}};
     for(const auto &tint:tints)for(int fade:{0,64,128,255}) {
         rgba_t faded={(byte)(tint[0]*fade/255),(byte)(tint[1]*fade/255),(byte)(tint[2]*fade/255),255};
+        before=draws;
         assert(api->text("R",0,0,20,faded,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));
+        assert(draws==before+(fade?2:1));
+        if(fade)assert(previousDrawMode==kRenderTransTexture && previousDrawColor[3]==fade);
         assert(lastDrawMode==kRenderTransAdd);
         auto actual=blendLastDraw(foreground,background);
         for(size_t channel=0;channel<actual.size();++channel)
@@ -164,6 +182,20 @@ static void checkFontBlending(const sven_text_api_t *api) {
     }
     assert(api->text("R",0,0,20,clearRed,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));
     assert(blendLastDraw(foreground,background)==background);
+    rgba_t white={255,255,255,255};
+    before=draws;
+    assert(api->text("R",0,0,20,white,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));
+    assert(draws==before+2 && previousDrawColor[3]==255);
+    double whiteBackgroundAfterOutline=1.0-border[3]/255.0*previousDrawColor[3]/255.0;
+    assert(std::fabs(whiteBackgroundAfterOutline-61.0/255.0)<0.00001);
+    int clipped[]={0,0,6,10};
+    assert(api->text("R",0,0,20,white,clipped,SVEN_TEXT_HUD,nullptr,nullptr));
+    for(int index=0;index<4;++index)assert(previousQuad[index]==lastQuad[index]);
+    assert(previousQuad[4]==lastQuad[4] && previousQuad[6]==lastQuad[6]);
+    assert(previousQuad[5]==lastQuad[5]+0.5f && previousQuad[7]==lastQuad[7]+0.5f);
+    int uploadsBefore=uploaded;
+    assert(api->text("R",0,0,20,white,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));
+    assert(uploaded==uploadsBefore);
     assert(api->text("R",0,0,20,softRed,nullptr,SVEN_TEXT_VGUI,nullptr,nullptr));
     assert(lastDrawMode==kRenderTransTexture && !memcmp(lastDrawColor,softRed,sizeof(softRed)));
     blended=blendLastDraw(foreground,background);
@@ -179,6 +211,11 @@ static void checkFontBlending(const sven_text_api_t *api) {
     font.charWidths['R']=12;fontRender.value=0;
     assert(CL_UnicodeCharacter(&font,0,0,'R',fadedRed,0));
     assert(lastDrawMode==kRenderTransAdd);
+    CL_SetFontColor(&font,softRed);
+    before=draws;
+    assert(CL_UnicodeCharacter(&font,0,0,'R',nullptr,FONT_DRAW_NOCOLOR|FONT_DRAW_NORENDERMODE));
+    assert(draws==before+2 && previousDrawColor[3]==32 && !memcmp(lastDrawColor,softRed,sizeof(softRed)));
+    assert(currentMode==kRenderTransAdd && !memcmp(currentColor,softRed,sizeof(softRed)));
     fontRender.value=1;
     assert(CL_UnicodeCharacter(&font,0,0,'R',fadedRed,0));
     assert(lastDrawMode==kRenderTransAlpha);
@@ -186,10 +223,34 @@ static void checkFontBlending(const sven_text_api_t *api) {
     int colorsBefore=colors;
     assert(CL_UnicodeCharacter(&font,0,0,'R',nullptr,FONT_DRAW_NOCOLOR|FONT_DRAW_NORENDERMODE));
     assert(lastDrawMode==kRenderTransAdd && colors==colorsBefore);
-    rgba_t white={255,255,255,255};CL_SetFontColor(&font,white);
+    CL_SetFontColor(&font,white);
+}
+static void checkAdditiveBudget() {
+    CL_UnicodeClear();
+    rgba_t white={255,255,255,255};
+    fontRender.value=0;font.charHeight=30;
+    assert(CL_UnicodeText(&font,u8"ş",0,0,white,FONT_DRAW_UTF8,true,nullptr,nullptr));
+    assert(uploadedHeight==128 && lastQuad[7]==32.0f/128);
+    for(int row=32;row<64;++row)for(int column=0;column<uploadedWidth;++column)
+        assert(uploadedPixels[(row*uploadedWidth+column)*4+3]==0);
+    font.charHeight=128;oversizedWidth=2049;
+    int before=draws;
+    assert(CL_UnicodeText(&font,u8"ş",0,0,white,FONT_DRAW_UTF8,true,nullptr,nullptr));
+    assert(draws==before+1 && unicodeBytes==UNICODE_CACHE_BUDGET);
+    oversizedWidth=1000;
+    for(int index=0;index<10;++index) {
+        ++host.realtime;std::string value=u8"ş"+std::to_string(index);
+        before=draws;
+        assert(CL_UnicodeText(&font,value.c_str(),0,0,white,FONT_DRAW_UTF8,true,nullptr,nullptr));
+        assert(draws==before+2 && unicodeBytes<=UNICODE_CACHE_BUDGET);
+    }
+    CL_UnicodeClear();assert(unicodeBytes==0 && freed==uploaded);
+    fontRender.value=2;font.charHeight=20;oversizedWidth=0;
 }
 int main() {
     checkOutline();
+    checkAdditiveBudget();
+    measured=rasterized=uploaded=freed=draws=0;
     font.charWidths['0']=10;
     assert(CL_UnicodeString(u8"öçüğşı İĞŞ Русский العربية é 🚀"));
     for(const char *invalid:{"\xc0\xaf","\xe0\x80\xaf","\xed\xa0\x80","\xf4\x90\x80\x80","\xe2\x82","\xff","\x80","\xcf\xf0\xe8"})

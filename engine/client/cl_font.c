@@ -79,8 +79,16 @@ void CL_SetFontRendermode( cl_font_t *font )
 	ref.dllFuncs.GL_SetRenderMode( CL_FontRenderMode( font->rendermode ));
 }
 
+static rgba_t fontColor = { 255, 255, 255, 255 };
+
+void CL_GetFontColor( rgba_t color )
+{
+	memcpy( color, fontColor, sizeof( fontColor ));
+}
+
 void CL_SetFontColor( cl_font_t *font, const rgba_t color )
 {
+	memcpy( fontColor, color, sizeof( fontColor ));
 	ref.dllFuncs.Color4ub( color[0], color[1], color[2], color[3] );
 }
 

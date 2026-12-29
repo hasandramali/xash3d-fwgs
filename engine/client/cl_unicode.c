@@ -6,7 +6,7 @@
 
 #define UNICODE_CACHE_ENTRIES 256
 #define UNICODE_CACHE_BUDGET ( 4 * 1024 * 1024 )
-#define UNICODE_OUTLINE_ALPHA 166
+#define UNICODE_OUTLINE_ALPHA 194
 
 static CVAR_DEFINE_AUTO( con_unicode, "1", FCVAR_ARCHIVE, "use mobile system fonts for Unicode console and chat text" );
 static CVAR_DEFINE_AUTO( con_devicefont, "0", FCVAR_ARCHIVE, "use mobile system fonts for ASCII text as well" );
@@ -21,10 +21,12 @@ typedef struct unicode_run_s
 {
 	char text[UNICODE_TEXT_MAX_BYTES + 1];
 	int pixelHeight;
+	qboolean additive;
 	platform_text_t image;
 	int texture;
 	int paddingX, paddingY;
 	float textureU, textureV;
+	float outlineV;
 	size_t cost;
 	double used;
 } unicode_run_t;
@@ -123,13 +125,13 @@ static void CL_OutlineUnicodeImage( platform_text_t *image, int *paddingX, int *
 	image->height = height;
 }
 
-static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw )
+static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw, qboolean additive )
 {
 	unicode_run_t *run = NULL;
 	for( int index = 0; index < UNICODE_CACHE_ENTRIES; ++index )
 	{
 		unicode_run_t *candidate = &unicodeRuns[index];
-		if( candidate->pixelHeight == height && !Q_strcmp( candidate->text, text ))
+		if( candidate->pixelHeight == height && candidate->additive == additive && !Q_strcmp( candidate->text, text ))
 		{
 			run = candidate;
 			break;
@@ -149,6 +151,7 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 		CL_FreeUnicodeRun( run );
 		Q_strncpy( run->text, text, sizeof( run->text ));
 		run->pixelHeight = height;
+		run->additive = additive;
 		run->image = measured;
 	}
 	if( draw && !run->texture )
@@ -165,7 +168,15 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 		int textureWidth = 1, textureHeight = 1;
 		while( textureWidth < rendered.width ) textureWidth *= 2;
 		while( textureHeight < rendered.height ) textureHeight *= 2;
+		if( additive && textureHeight == rendered.height ) textureHeight *= 2;
 		size_t cost = (size_t)textureWidth * textureHeight * 4;
+		int outlineRow = 0;
+		if( additive && cost <= UNICODE_CACHE_BUDGET / 2 )
+		{
+			outlineRow = textureHeight;
+			textureHeight *= 2;
+			cost *= 2;
+		}
 		while( unicodeBytes + cost > UNICODE_CACHE_BUDGET )
 		{
 			unicode_run_t *oldest = NULL;
@@ -190,8 +201,19 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 		{
 			image.buffer = Mem_Calloc( host.mempool, cost );
 			for( int row = 0; row < rendered.height; ++row )
+			{
 				memcpy( image.buffer + (size_t)row * textureWidth * 4,
 					rendered.pixels + (size_t)row * rendered.width * 4, (size_t)rendered.width * 4 );
+				if( outlineRow )
+				{
+					for( int column = 0; column < rendered.width; ++column )
+					{
+						const byte *pixel = rendered.pixels + ((size_t)row * rendered.width + column ) * 4;
+						if( !pixel[0] )
+							image.buffer[((size_t)( row + outlineRow ) * textureWidth + column ) * 4 + 3] = pixel[3];
+					}
+				}
+			}
 			Mem_Free( rendered.pixels );
 		}
 		rendered.pixels = NULL;
@@ -203,6 +225,7 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 		run->image = rendered;
 		run->textureU = (float)rendered.width / textureWidth;
 		run->textureV = (float)rendered.height / textureHeight;
+		run->outlineV = (float)outlineRow / textureHeight;
 		run->cost = cost;
 		unicodeBytes += cost;
 	}
@@ -218,6 +241,33 @@ static void CL_UnicodeRenderMode( cl_font_t *font, int flags )
 	else CL_SetFontRendermode( font );
 }
 
+static qboolean CL_UnicodeAdditive( cl_font_t *font, int flags )
+{
+	return !FBitSet( flags, FONT_DRAW_VGUI ) && font->rendermode && (int)font->rendermode->value == 0;
+}
+
+static void CL_DrawUnicodeRun( unicode_run_t *run, float xpos, float ypos, float width, float height,
+	float s1, float t1, float s2, float t2 )
+{
+	if( run->outlineV )
+	{
+		rgba_t color;
+		CL_GetFontColor( color );
+		int intensity = Q_max( color[0], Q_max( color[1], color[2] ));
+		int alpha = ( color[3] * intensity + 127 ) / 255;
+		if( alpha )
+		{
+			ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
+			ref.dllFuncs.Color4ub( 0, 0, 0, alpha );
+			ref.dllFuncs.R_DrawStretchPic( xpos, ypos, width, height, s1, t1 + run->outlineV,
+				s2, t2 + run->outlineV, run->texture );
+			ref.dllFuncs.GL_SetRenderMode( kRenderTransAdd );
+			ref.dllFuncs.Color4ub( color[0], color[1], color[2], color[3] );
+		}
+	}
+	ref.dllFuncs.R_DrawStretchPic( xpos, ypos, width, height, s1, t1, s2, t2, run->texture );
+}
+
 static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float x, float y,
 	const rgba_t color, int flags, qboolean draw, int *width, int *height, const int *clip )
 {
@@ -225,6 +275,7 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 	if( !font || !font->valid || font->charHeight <= 0 || ( !con_unicode.value && !deviceFont ) || !cls.accept_utf8 ||
 		( !FBitSet( flags, FONT_DRAW_UTF8 ) && !deviceFont ) || !CL_UnicodeString( text )) return false;
 	int pixelHeight = bound( 4, font->charHeight, UNICODE_TEXT_MAX_HEIGHT );
+	qboolean additive = CL_UnicodeAdditive( font, flags );
 	float scale = (float)font->charHeight / pixelHeight;
 	int advance = 0, maximum = 0, lines = 1;
 	const char *cursor = text;
@@ -236,7 +287,7 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 		int length = 0;
 		while( cursor[length] && (byte)cursor[length] >= 32 && !IsColorString( cursor + length )) ++length;
 		memcpy( chunk, cursor, length ); chunk[length] = 0;
-		if( !CL_UnicodeRun( chunk, pixelHeight, draw )) return false;
+		if( !CL_UnicodeRun( chunk, pixelHeight, draw, additive )) return false;
 		cursor += length;
 	}
 	if( draw )
@@ -272,7 +323,7 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 		int length = 0;
 		while( cursor[length] && (byte)cursor[length] >= 32 && !IsColorString( cursor + length )) ++length;
 		memcpy( chunk, cursor, length ); chunk[length] = 0;
-		unicode_run_t *run = CL_UnicodeRun( chunk, pixelHeight, draw );
+		unicode_run_t *run = CL_UnicodeRun( chunk, pixelHeight, draw, additive );
 		if( !run ) return false;
 		if( draw )
 		{
@@ -291,7 +342,7 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 			else if( FBitSet( flags, FONT_DRAW_HUD )) SPR_AdjustSize( &drawX, &drawY, &drawWidth, &drawHeight );
 			else if( FBitSet( flags, FONT_DRAW_SAYTEXT )) SayText_AdjustSize( &drawX, &drawY, &drawWidth, &drawHeight );
 			if( drawWidth > 0 && drawHeight > 0 )
-				ref.dllFuncs.R_DrawStretchPic( drawX, drawY, drawWidth, drawHeight, s1, t1, s2, t2, run->texture );
+				CL_DrawUnicodeRun( run, drawX, drawY, drawWidth, drawHeight, s1, t1, s2, t2 );
 		}
 		advance += Q_rint( run->image.advance * scale );
 		maximum = Q_max( maximum, advance );
@@ -306,7 +357,8 @@ qboolean CL_UnicodeCharacter( cl_font_t *font, float xpos, float ypos, int numbe
 {
 	if( !CL_UseDeviceFont() || !font || !font->valid || font->charHeight <= 0 || number < 33 || number > 126 ) return false;
 	char glyph[2] = { (char)number, 0 };
-	unicode_run_t *run = CL_UnicodeRun( glyph, bound( 4, font->charHeight, UNICODE_TEXT_MAX_HEIGHT ), true );
+	unicode_run_t *run = CL_UnicodeRun( glyph, bound( 4, font->charHeight, UNICODE_TEXT_MAX_HEIGHT ), true,
+		CL_UnicodeAdditive( font, flags ));
 	if( !run ) return false;
 	float width = font->charWidths[number], height = font->charHeight;
 	float paddingWidth = run->paddingX * width / ( run->image.width - 2 * run->paddingX );
@@ -317,7 +369,7 @@ qboolean CL_UnicodeCharacter( cl_font_t *font, float xpos, float ypos, int numbe
 	else if( FBitSet( flags, FONT_DRAW_SAYTEXT )) SayText_AdjustSize( &xpos, &ypos, &width, &height );
 	if( !FBitSet( flags, FONT_DRAW_NOCOLOR )) CL_SetFontColor( font, color );
 	CL_UnicodeRenderMode( font, flags );
-	ref.dllFuncs.R_DrawStretchPic( xpos, ypos, width, height, 0, 0, run->textureU, run->textureV, run->texture );
+	CL_DrawUnicodeRun( run, xpos, ypos, width, height, 0, 0, run->textureU, run->textureV );
 	return true;
 }
 

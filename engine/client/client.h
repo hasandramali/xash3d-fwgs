@@ -959,6 +959,7 @@ qboolean Con_LoadVariableWidthFont( const char *fontname, cl_font_t *font, float
 void CL_FreeFont( cl_font_t *font );
 void CL_SetFontRendermode( cl_font_t *font );
 void CL_SetFontColor( cl_font_t *font, const rgba_t color );
+void CL_GetFontColor( rgba_t color );
 int CL_DrawCharacter( float x, float y, int number, const rgba_t color, cl_font_t *font, int flags );
 int CL_DrawString( float x, float y, const char *s, const rgba_t color, cl_font_t *font, int flags );
 void CL_DrawCharacterLen( cl_font_t *font, int number, int *width, int *height );
