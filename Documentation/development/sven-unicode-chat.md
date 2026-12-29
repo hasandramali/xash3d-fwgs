@@ -69,9 +69,9 @@ literal `?` cannot be repaired by the receiving client.
   The mask excludes foreground coverage instead of placing black underneath
   antialiased letters. Color escapes preserve caller alpha.
   `hud_textmode 2` retains its existing console-font rendering path.
-- With `Use device font` enabled, HUD glyph coverage receives a small brightness
-  lift: `alpha + round(alpha * (255 - alpha) / 1020)`. Half-covered pixels rise
-  from 128 to 144; fully opaque and transparent pixels stay unchanged. This
+- With `Use device font` enabled, HUD glyph coverage receives a modest opacity
+  lift: `alpha + round(alpha * (255 - alpha) / 510)`. Half-covered pixels rise
+  from 128 to 160 (previously 144); fully opaque and transparent pixels stay unchanged. This
   makes thin colored HUD text brighter without changing RGB tint, caller alpha,
   fade timing, glyph dimensions or the 0.76 outline. The adjustment is baked
   once into a separate HUD cache variant; console/chat and VGUI text are not

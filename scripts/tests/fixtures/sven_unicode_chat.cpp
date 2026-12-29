@@ -161,7 +161,7 @@ static void checkFontBlending(const sven_text_api_t *api) {
     assert(uploadedPixels[(32*16)*4+3]==194);
     assert(uploadedPixels[(33*16+1)*4+3]==0 && uploadedPixels[(33*16+2)*4+3]==0);
     assert(uploadedPixels[(1*16+1)*4]==255 && uploadedPixels[(1*16+1)*4+3]==255);
-    assert(uploadedPixels[(1*16+2)*4]==255 && uploadedPixels[(1*16+2)*4+3]==144);
+    assert(uploadedPixels[(1*16+2)*4]==255 && uploadedPixels[(1*16+2)*4+3]==160);
     assert(previousQuad[5]==lastQuad[5]+0.5f && previousQuad[7]==lastQuad[7]+0.5f);
     assert(lastDrawMode==kRenderTransAdd && !memcmp(lastDrawColor,fadedRed,sizeof(fadedRed)));
     auto blended=blendLastDraw(foreground,background);
@@ -227,10 +227,10 @@ static void checkFontBlending(const sven_text_api_t *api) {
 }
 static void checkHudBrightness(const sven_text_api_t *api) {
     CL_UnicodeClear();
-    rgba_t red={255,0,0,255},blue={0,0,255,255},softBlue={0,0,255,64};
+    rgba_t red={255,0,0,255},blue={0,0,255,255},softBlue={0,0,255,64},clearBlue={0,0,255,0};
     assert(api->text("B",0,0,20,red,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));
     const byte *edge=uploadedPixels.data()+(uploadedWidth+2)*4;
-    assert(edge[0]==255 && edge[1]==255 && edge[2]==255 && edge[3]==144);
+    assert(edge[0]==255 && edge[1]==255 && edge[2]==255 && edge[3]==160);
     assert(uploadedPixels[(uploadedWidth+1)*4+3]==255);
     assert(uploadedPixels[3]==194);
     const std::array<double,3> dark={0,0,0};
@@ -244,7 +244,11 @@ static void checkHudBrightness(const sven_text_api_t *api) {
     assert(api->text("B",0,0,20,softBlue,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));
     assert(lastDrawColor[3]==64 && previousDrawColor[3]==64);
     blended=blendLastDraw(edge,dark);
-    assert(std::fabs(blended[2]-144.0/255*64.0/255)<0.00001);
+    assert(std::fabs(blended[2]-160.0/255*64.0/255)<0.00001);
+    int drawsBefore=draws;
+    assert(api->text("B",0,0,20,clearBlue,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));
+    assert(draws==drawsBefore+1 && lastDrawColor[3]==0);
+    assert(blendLastDraw(edge,dark)==dark);
     fontRender.value=0;
     assert(CL_UnicodeText(&font,"B",0,0,red,FONT_DRAW_UTF8,true,nullptr,nullptr));
     assert(uploadedPixels[(uploadedWidth+2)*4+3]==128);
@@ -252,11 +256,11 @@ static void checkHudBrightness(const sven_text_api_t *api) {
     assert(uploadedPixels[(uploadedWidth+2)*4+3]==128);
     font.charWidths['H']=12;
     assert(CL_UnicodeCharacter(&font,0,0,'H',red,FONT_DRAW_HUD));
-    assert(uploadedPixels[(uploadedWidth+2)*4+3]==144);
+    assert(uploadedPixels[(uploadedWidth+2)*4+3]==160);
     fontRender.value=2;
     hud_fontrender.value=2;
     assert(api->text("B",0,0,20,red,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));
-    assert(lastDrawMode==kRenderTransTexture && uploadedPixels[(uploadedWidth+2)*4+3]==144);
+    assert(lastDrawMode==kRenderTransTexture && uploadedPixels[(uploadedWidth+2)*4+3]==160);
     hud_fontrender.value=0;
     con_devicefont.value=0;
     assert(api->text(u8"ş",0,0,20,red,nullptr,SVEN_TEXT_HUD,nullptr,nullptr));

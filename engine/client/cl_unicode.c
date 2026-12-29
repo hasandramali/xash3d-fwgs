@@ -176,7 +176,7 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 				if( pixel[0] )
 				{
 					unsigned int alpha = pixel[3];
-					pixel[3] = alpha + ( alpha * ( 255 - alpha ) + 510 ) / 1020;
+					pixel[3] = alpha + ( alpha * ( 255 - alpha ) + 255 ) / 510;
 				}
 			}
 		}
