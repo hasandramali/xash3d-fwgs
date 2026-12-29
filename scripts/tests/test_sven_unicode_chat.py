@@ -46,11 +46,14 @@ class UnicodeChat(unittest.TestCase):
     def test_engine_cache_validation_and_draw_measurement(self):
         actual = (ROOT / "engine/client/cl_unicode.c").read_text()
         actual = "\n".join(line for line in actual.splitlines() if not line.startswith("#include"))
+        font = (ROOT / "engine/client/cl_font.c").read_text()
+        font_functions = "\n".join(function(font, signature) for signature in (
+            "static int CL_FontRenderMode(", "void CL_SetFontRendermode(", "void CL_SetFontColor("))
         fixture = (ROOT / "scripts/tests/fixtures/sven_unicode_chat.cpp").read_text()
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             source = folder / "unicode.cpp"
-            source.write_text(fixture.replace("ACTUAL_UNICODE", actual))
+            source.write_text(fixture.replace("ACTUAL_UNICODE", actual).replace("ACTUAL_FONT", font_functions))
             subprocess.run(["clang++", "-std=c++14", "-DXASH_ANDROID=1", "-I", str(ROOT / "engine"),
                             "-fsanitize=address,undefined", "-fno-sanitize-recover=all", str(source),
                             "-o", str(folder / "unicode")], check=True)
@@ -77,6 +80,8 @@ class UnicodeChat(unittest.TestCase):
         self.assertIn("CL_UnicodeClear();", function(font, "void CL_FreeFont("))
         self.assertIn("CL_UnicodeText(", function(font, "int CL_DrawString("))
         self.assertIn("CL_UnicodeText(", function(font, "void CL_DrawStringLen("))
+        hud = function((SOURCE / "cl_dll/hud_redraw.cpp").read_text(), "int CHud::DrawString(")
+        self.assertLess(hud.index("hud_textmode->value == 2"), hud.index("SvenNativeText("))
         android = (ROOT / "engine/platform/android/android.c").read_text()
         self.assertIn('"([BIZ)[I"', android)
         self.assertIn("NewByteArray", function(android, "qboolean Platform_RenderUTF8Text("))

@@ -47,14 +47,27 @@ literal `?` cannot be repaired by the receiving client.
 - Glyph availability depends on installed system fonts. Emoji become tinted
   alpha silhouettes rather than color emoji. Universal Unicode glyph coverage
   is not promised.
-- Native text has a one-raster-pixel black outline (192/255 opacity). It is
+- Native text has a one-raster-pixel black outline (166/255 opacity, reduced
+  by approximately 0.1 from the initial 192/255). It is
   baked into the cached RGBA texture once, not drawn as extra per-frame passes.
-  Straight-alpha compositing keeps antialiased foreground coverage, text tint
-  and fading intact. Padding shifts the quad but not its logical advance or
+  The outline is exterior-only: foreground pixels retain their original white
+  RGB and antialiased alpha instead of mixing black into the glyph edges.
+  Padding shifts the quad but not its logical advance or
   baseline; existing panel clipping still applies. Maximum-width runs keep
   their width limit and clip the outer horizontal padding instead of expanding
   beyond 4096 pixels. Outlined raster height can reach 130 pixels, while native
   font requests remain capped at 128; the texture budget is unchanged.
+- HUD native text follows `hud_fontrender`, including its default additive
+  blend. Console/chat text follows its own font render mode; VGUI stays alpha
+  blended. Caller-owned render modes are not overridden. This preserves HUD
+  messages' RGB-driven fades: zero intensity adds nothing instead of drawing
+  opaque dark letters. In additive mode, the black outline contributes no
+  light and does not darken the background. Color escapes preserve caller alpha.
+  `hud_textmode 2` retains its existing console-font rendering path.
+- Glyph textures are padded to power-of-two storage without resizing their
+  pixels; drawing uses cropped UVs. This avoids an additional resampling pass
+  on GLES1/limited-NPOT devices, keeping the native antialiasing sharper without
+  increasing font weight, turning off filtering, or changing the memory budget.
 - The cache has 256 entries and a conservative 4 MiB texture budget. Measurement
   does not upload textures. Raster buffers are released after upload; cached
   textures are released on eviction or font teardown/reload. Measurement-only
@@ -109,7 +122,10 @@ chat echo is added: it would make an undelivered message look delivered.
   pressure, color runs, narrow screens and cleanup. Outline tests check opaque
   and antialiased glyph coverage, black borders against white, unchanged tint,
   clipping, advance/cell sizing, the maximum-width edge and the same draw count.
-- Twelve focused Unicode/spore/sprite/message/WAD regression tests pass together.
+  Tests use the actual font render-mode/color setters and cover RGB fades,
+  additive background preservation, caller alpha, color escapes, and exact
+  texel copying into padded storage.
+- Thirteen focused Unicode/spore/sprite/message/WAD regression tests pass together.
 - Changed engine C translation units compile for Android ARMv7 and ARM64,
   including the SDL2 JNI initialization path.
 - The ARM64 non-VGUI client links; changed HUD and scoreboard code also compile

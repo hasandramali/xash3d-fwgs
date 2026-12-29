@@ -6,7 +6,7 @@
 
 #define UNICODE_CACHE_ENTRIES 256
 #define UNICODE_CACHE_BUDGET ( 4 * 1024 * 1024 )
-#define UNICODE_OUTLINE_ALPHA 192
+#define UNICODE_OUTLINE_ALPHA 166
 
 static CVAR_DEFINE_AUTO( con_unicode, "1", FCVAR_ARCHIVE, "use mobile system fonts for Unicode console and chat text" );
 static CVAR_DEFINE_AUTO( con_devicefont, "0", FCVAR_ARCHIVE, "use mobile system fonts for ASCII text as well" );
@@ -24,6 +24,7 @@ typedef struct unicode_run_s
 	platform_text_t image;
 	int texture;
 	int paddingX, paddingY;
+	float textureU, textureV;
 	size_t cost;
 	double used;
 } unicode_run_t;
@@ -112,9 +113,8 @@ static void CL_OutlineUnicodeImage( platform_text_t *image, int *paddingX, int *
 			unsigned int foreground = image->pixels[((size_t)row * image->width + column ) * 4 + 3];
 			if( !foreground ) continue;
 			byte *pixel = outlined + ((size_t)( row + *paddingY ) * width + column + *paddingX ) * 4;
-			unsigned int alpha = foreground + ( pixel[3] * ( 255 - foreground ) + 127 ) / 255;
-			pixel[0] = pixel[1] = pixel[2] = ( foreground * 255 + alpha / 2 ) / alpha;
-			pixel[3] = alpha;
+			pixel[0] = pixel[1] = pixel[2] = 255;
+			pixel[3] = foreground;
 		}
 	}
 	Mem_Free( image->pixels );
@@ -178,25 +178,44 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 			CL_FreeUnicodeRun( oldest );
 		}
 		rgbdata_t image = { 0 };
-		image.width = rendered.width;
-		image.height = rendered.height;
+		image.width = textureWidth;
+		image.height = textureHeight;
 		image.depth = 1;
 		image.type = PF_RGBA_32;
 		image.flags = IMAGE_HAS_COLOR | IMAGE_HAS_ALPHA;
-		image.size = (size_t)rendered.width * rendered.height * 4;
-		image.buffer = rendered.pixels;
+		image.size = cost;
+		if( textureWidth == rendered.width && textureHeight == rendered.height )
+			image.buffer = rendered.pixels;
+		else
+		{
+			image.buffer = Mem_Calloc( host.mempool, cost );
+			for( int row = 0; row < rendered.height; ++row )
+				memcpy( image.buffer + (size_t)row * textureWidth * 4,
+					rendered.pixels + (size_t)row * rendered.width * 4, (size_t)rendered.width * 4 );
+			Mem_Free( rendered.pixels );
+		}
+		rendered.pixels = NULL;
 		char name[64];
 		Q_snprintf( name, sizeof( name ), "#unicode/run%u", (unsigned)( run - unicodeRuns ));
 		run->texture = ref.dllFuncs.GL_LoadTextureFromBuffer( name, &image, TF_IMAGE, false );
-		Mem_Free( rendered.pixels );
+		Mem_Free( image.buffer );
 		if( !run->texture ) return NULL;
-		rendered.pixels = NULL;
 		run->image = rendered;
+		run->textureU = (float)rendered.width / textureWidth;
+		run->textureV = (float)rendered.height / textureHeight;
 		run->cost = cost;
 		unicodeBytes += cost;
 	}
 	run->used = host.realtime;
 	return run;
+}
+
+static void CL_UnicodeRenderMode( cl_font_t *font, int flags )
+{
+	if( FBitSet( flags, FONT_DRAW_NORENDERMODE )) return;
+	if( FBitSet( flags, FONT_DRAW_VGUI ) || !font->rendermode )
+		ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
+	else CL_SetFontRendermode( font );
 }
 
 static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float x, float y,
@@ -220,13 +239,23 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 		if( !CL_UnicodeRun( chunk, pixelHeight, draw )) return false;
 		cursor += length;
 	}
-	if( draw ) CL_SetFontColor( font, color );
+	if( draw )
+	{
+		CL_UnicodeRenderMode( font, flags );
+		CL_SetFontColor( font, color );
+	}
 	cursor = text;
 	while( *cursor )
 	{
 		if( IsColorString( cursor ))
 		{
-			if( draw && !FBitSet( flags, FONT_DRAW_FORCECOL )) CL_SetFontColor( font, g_color_table[ColorIndex( cursor[1] )] );
+			if( draw && !FBitSet( flags, FONT_DRAW_FORCECOL ))
+			{
+				rgba_t runColor;
+				memcpy( runColor, g_color_table[ColorIndex( cursor[1] )], 3 );
+				runColor[3] = color[3];
+				CL_SetFontColor( font, runColor );
+			}
 			cursor += 2; continue;
 		}
 		if( *cursor == '\n' )
@@ -255,13 +284,12 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 				left = Q_max( left, clip[0] ); top = Q_max( top, clip[1] );
 				right = Q_min( right, clip[2] ); bottom = Q_min( bottom, clip[3] );
 			}
-			float s1 = ( left - drawX ) / drawWidth, t1 = ( top - drawY ) / drawHeight;
-			float s2 = ( right - drawX ) / drawWidth, t2 = ( bottom - drawY ) / drawHeight;
+			float s1 = ( left - drawX ) / drawWidth * run->textureU, t1 = ( top - drawY ) / drawHeight * run->textureV;
+			float s2 = ( right - drawX ) / drawWidth * run->textureU, t2 = ( bottom - drawY ) / drawHeight * run->textureV;
 			drawX = left; drawY = top; drawWidth = right - left; drawHeight = bottom - top;
 			if( FBitSet( flags, FONT_DRAW_VGUI )) VGui_AdjustUnicodeQuad( &drawX, &drawY, &drawWidth, &drawHeight );
 			else if( FBitSet( flags, FONT_DRAW_HUD )) SPR_AdjustSize( &drawX, &drawY, &drawWidth, &drawHeight );
 			else if( FBitSet( flags, FONT_DRAW_SAYTEXT )) SayText_AdjustSize( &drawX, &drawY, &drawWidth, &drawHeight );
-			ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
 			if( drawWidth > 0 && drawHeight > 0 )
 				ref.dllFuncs.R_DrawStretchPic( drawX, drawY, drawWidth, drawHeight, s1, t1, s2, t2, run->texture );
 		}
@@ -288,8 +316,8 @@ qboolean CL_UnicodeCharacter( cl_font_t *font, float xpos, float ypos, int numbe
 	if( FBitSet( flags, FONT_DRAW_HUD )) SPR_AdjustSize( &xpos, &ypos, &width, &height );
 	else if( FBitSet( flags, FONT_DRAW_SAYTEXT )) SayText_AdjustSize( &xpos, &ypos, &width, &height );
 	if( !FBitSet( flags, FONT_DRAW_NOCOLOR )) CL_SetFontColor( font, color );
-	ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
-	ref.dllFuncs.R_DrawStretchPic( xpos, ypos, width, height, 0, 0, 1, 1, run->texture );
+	CL_UnicodeRenderMode( font, flags );
+	ref.dllFuncs.R_DrawStretchPic( xpos, ypos, width, height, 0, 0, run->textureU, run->textureV, run->texture );
 	return true;
 }
 
@@ -318,7 +346,11 @@ static int CL_NativeText( const char *text, int xpos, int ypos, int height, cons
 	font.charHeight = height;
 	font.charWidths['0'] = height / 2;
 	int flags = FONT_DRAW_UTF8 | FONT_DRAW_NOLF;
-	if( mode == SVEN_TEXT_HUD ) flags |= FONT_DRAW_HUD;
+	if( mode == SVEN_TEXT_HUD )
+	{
+		flags |= FONT_DRAW_HUD;
+		font.rendermode = &hud_fontrender;
+	}
 	if( mode == SVEN_TEXT_VGUI ) flags |= FONT_DRAW_VGUI;
 	const byte white[4] = { 255, 255, 255, 255 };
 	return CL_UnicodeTextClipped( &font, text, xpos, ypos, color ? color : white, flags,
