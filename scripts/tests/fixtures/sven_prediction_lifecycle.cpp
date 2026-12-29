@@ -101,6 +101,8 @@ struct Engine {
 } g_engfuncs,gEngfuncs;
 int animationResets=0;
 void HUD_ResetWeaponAnimation() { animationResets++; }
+int resourceResets=0;
+void HUD_ResetWeaponResources() { resourceResets++; }
 void SvenWeapons_Prepare(CBasePlayer *owner);
 ACTUAL_METHODS
 int main() {
@@ -142,4 +144,5 @@ int main() {
         assert(precaches==oldPrecache&&num_ents==24);
     }
     assert(animationResets==20);
+    assert(resourceResets==20);
 }
