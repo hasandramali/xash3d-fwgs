@@ -22,6 +22,7 @@ typedef struct unicode_run_s
 	char text[UNICODE_TEXT_MAX_BYTES + 1];
 	int pixelHeight;
 	qboolean additive;
+	qboolean hudBrightness;
 	platform_text_t image;
 	int texture;
 	int paddingX, paddingY;
@@ -125,13 +126,14 @@ static void CL_OutlineUnicodeImage( platform_text_t *image, int *paddingX, int *
 	image->height = height;
 }
 
-static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw, qboolean additive )
+static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw, qboolean additive, qboolean hudBrightness )
 {
 	unicode_run_t *run = NULL;
 	for( int index = 0; index < UNICODE_CACHE_ENTRIES; ++index )
 	{
 		unicode_run_t *candidate = &unicodeRuns[index];
-		if( candidate->pixelHeight == height && candidate->additive == additive && !Q_strcmp( candidate->text, text ))
+		if( candidate->pixelHeight == height && candidate->additive == additive &&
+			candidate->hudBrightness == hudBrightness && !Q_strcmp( candidate->text, text ))
 		{
 			run = candidate;
 			break;
@@ -152,6 +154,7 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 		Q_strncpy( run->text, text, sizeof( run->text ));
 		run->pixelHeight = height;
 		run->additive = additive;
+		run->hudBrightness = hudBrightness;
 		run->image = measured;
 	}
 	if( draw && !run->texture )
@@ -165,6 +168,18 @@ static unicode_run_t *CL_UnicodeRun( const char *text, int height, qboolean draw
 			return NULL;
 		}
 		CL_OutlineUnicodeImage( &rendered, &run->paddingX, &run->paddingY );
+		if( hudBrightness )
+		{
+			for( size_t index = 0; index < (size_t)rendered.width * rendered.height; ++index )
+			{
+				byte *pixel = rendered.pixels + index * 4;
+				if( pixel[0] )
+				{
+					unsigned int alpha = pixel[3];
+					pixel[3] = alpha + ( alpha * ( 255 - alpha ) + 510 ) / 1020;
+				}
+			}
+		}
 		int textureWidth = 1, textureHeight = 1;
 		while( textureWidth < rendered.width ) textureWidth *= 2;
 		while( textureHeight < rendered.height ) textureHeight *= 2;
@@ -276,6 +291,7 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 		( !FBitSet( flags, FONT_DRAW_UTF8 ) && !deviceFont ) || !CL_UnicodeString( text )) return false;
 	int pixelHeight = bound( 4, font->charHeight, UNICODE_TEXT_MAX_HEIGHT );
 	qboolean additive = CL_UnicodeAdditive( font, flags );
+	qboolean hudBrightness = deviceFont && FBitSet( flags, FONT_DRAW_HUD );
 	float scale = (float)font->charHeight / pixelHeight;
 	int advance = 0, maximum = 0, lines = 1;
 	const char *cursor = text;
@@ -287,7 +303,7 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 		int length = 0;
 		while( cursor[length] && (byte)cursor[length] >= 32 && !IsColorString( cursor + length )) ++length;
 		memcpy( chunk, cursor, length ); chunk[length] = 0;
-		if( !CL_UnicodeRun( chunk, pixelHeight, draw, additive )) return false;
+		if( !CL_UnicodeRun( chunk, pixelHeight, draw, additive, hudBrightness )) return false;
 		cursor += length;
 	}
 	if( draw )
@@ -323,7 +339,7 @@ static qboolean CL_UnicodeTextClipped( cl_font_t *font, const char *text, float 
 		int length = 0;
 		while( cursor[length] && (byte)cursor[length] >= 32 && !IsColorString( cursor + length )) ++length;
 		memcpy( chunk, cursor, length ); chunk[length] = 0;
-		unicode_run_t *run = CL_UnicodeRun( chunk, pixelHeight, draw, additive );
+		unicode_run_t *run = CL_UnicodeRun( chunk, pixelHeight, draw, additive, hudBrightness );
 		if( !run ) return false;
 		if( draw )
 		{
@@ -358,7 +374,7 @@ qboolean CL_UnicodeCharacter( cl_font_t *font, float xpos, float ypos, int numbe
 	if( !CL_UseDeviceFont() || !font || !font->valid || font->charHeight <= 0 || number < 33 || number > 126 ) return false;
 	char glyph[2] = { (char)number, 0 };
 	unicode_run_t *run = CL_UnicodeRun( glyph, bound( 4, font->charHeight, UNICODE_TEXT_MAX_HEIGHT ), true,
-		CL_UnicodeAdditive( font, flags ));
+		CL_UnicodeAdditive( font, flags ), !!FBitSet( flags, FONT_DRAW_HUD ));
 	if( !run ) return false;
 	float width = font->charWidths[number], height = font->charHeight;
 	float paddingWidth = run->paddingX * width / ( run->image.width - 2 * run->paddingX );

@@ -69,6 +69,13 @@ literal `?` cannot be repaired by the receiving client.
   The mask excludes foreground coverage instead of placing black underneath
   antialiased letters. Color escapes preserve caller alpha.
   `hud_textmode 2` retains its existing console-font rendering path.
+- With `Use device font` enabled, HUD glyph coverage receives a small brightness
+  lift: `alpha + round(alpha * (255 - alpha) / 1020)`. Half-covered pixels rise
+  from 128 to 144; fully opaque and transparent pixels stay unchanged. This
+  makes thin colored HUD text brighter without changing RGB tint, caller alpha,
+  fade timing, glyph dimensions or the 0.76 outline. The adjustment is baked
+  once into a separate HUD cache variant; console/chat and VGUI text are not
+  brightened, and no extra drawing passes or texture-budget increase is added.
 - Glyph textures are padded to power-of-two storage without resizing their
   pixels; drawing uses cropped UVs. This avoids an additional resampling pass
   on GLES1/limited-NPOT devices, keeping the native antialiasing sharper without
@@ -135,6 +142,8 @@ chat echo is added: it would make an undelivered message look delivered.
   for alpha-blended fonts. Additive cases check the separate black outline pass,
   transparent mask pixels over glyph coverage, clipped tile UVs, cached reuse,
   restored render state and no extra pass at zero intensity.
+  HUD brightness cases verify saturated red/blue, preserved caller alpha,
+  per-character HUD drawing, alpha/additive modes and isolation from other fonts.
   Tests use the actual font render-mode/color setters and cover RGB fades,
   additive background preservation, caller alpha, color escapes, and exact
   texel copying into padded storage.
